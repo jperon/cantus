@@ -58,6 +58,13 @@ html(lang="en")
             button.layout-btn.active(type="button" data-layout="auto" data-i18n="layout.auto") Auto
             button.layout-btn(type="button" data-layout="horizontal" data-i18n="layout.horizontal") Horizontal
             button.layout-btn(type="button" data-layout="vertical" data-i18n="layout.vertical") Vertical
+        .settings-group#render-engine-group
+          span.settings-label(data-i18n="settings.renderEngine") Render engine
+          .settings-row(role="group" aria-label="Render engine" data-i18n-aria-label="settings.renderEngine")
+            button.engine-btn.active(type="button" data-engine="scoretk" data-i18n="engine.scoretk") scoretk
+            button.engine-btn(type="button" data-engine="verovio" data-i18n="engine.verovio") Verovio
+          p.settings-hint(data-i18n="settings.renderEngineHint") Used for non-Gregorian scores; Gregorian chant keeps its own notation.
+          p#engine-hint.settings-hint.hidden(data-i18n="settings.renderEngineUnavailable") The scoretk engraving module is missing from this build; Verovio is used instead.
         .settings-group
           .settings-row.settings-checks
             label.settings-check
@@ -254,10 +261,16 @@ html(lang="en")
     script.
       window.__musicaBuildDate = "#{buildDate}"
       window.__musicaScoretkAvailable = #{scoretkAvailable ? 'true' : 'false'}
+      window.__musicaScoretkEngraveAvailable = #{engravingAvailable ? 'true' : 'false'}
       window.__musicaSamplesAvailable = #{samplesAvailable ? 'true' : 'false'}
     if scoretkInline
       script#scoretk-wasm-src(type="text/plain") !{scoretkInline.glue}
       script#scoretk-wasm-b64(type="text/plain") !{scoretkInline.wasm}
+      //- Module d'engravement optionnel : chargé à la place du module de
+      //- conversion quand le moteur scoretk est choisi.
+      if scoretkInline.engraveGlue
+        script#scoretk-engrave-src(type="text/plain") !{scoretkInline.engraveGlue}
+        script#scoretk-engrave-b64(type="text/plain") !{scoretkInline.engraveWasm}
     if exsurgeJs
       //- exsurge (notation carrée gabc) : source inlinée mais non évaluée au
       //- chargement ; gregorien.coffee l'évalue au premier fichier gabc.

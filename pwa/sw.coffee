@@ -26,6 +26,11 @@ SCORETK_ASSETS = [
   './scoretk/scoretk.js'
   './scoretk/scoretk_wasm.js'
   './scoretk/scoretk_wasm_bg.wasm'
+  # Module d'engravement optionnel : absent d'un build sans engraving, la
+  # mise en cache de ces fichiers est alors simplement ignorée (voir install).
+  './scoretk/scoretk-engrave.js'
+  './scoretk/scoretk_engrave.js'
+  './scoretk/scoretk_engrave_bg.wasm'
 ]
 
 # Polices de neumes NABC (grégorien), chargées à la demande par la page. Elles

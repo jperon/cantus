@@ -17,6 +17,14 @@ const SCORETK_CLASSIC = path.join(
 );
 // Échantillons General MIDI du moteur natif (tools/build-samples.py) :
 // un manifeste JSON et un Ogg Vorbis par programme.
+// Module d'engravement optionnel du paquet scoretk : même API de conversion,
+// plus `engrave`. Présent seulement quand le paquet a été construit avec
+// `nix build .#wasm` (la variante de conversion seule n'en a pas).
+const SCORETK_ENGRAVE_FILES = [
+  'scoretk-engrave.js',
+  'scoretk_engrave.js',
+  'scoretk_engrave_bg.wasm',
+];
 const SAMPLES_SRC = path.join(PWA, 'samples');
 const SAMPLES_MANIFEST = path.join(SAMPLES_SRC, 'manifest.json');
 
@@ -230,6 +238,11 @@ function readNabcFonts() {
   return fonts;
 }
 
+function hasEngraving() {
+  return SCORETK_ENGRAVE_FILES.every((file) =>
+    fs.existsSync(path.join(SCORETK_CLASSIC, file)));
+}
+
 // Copie le paquet scoretk dans dist/scoretk ; renvoie false s'il est absent
 function copyScoretk() {
   if (!fs.existsSync(SCORETK_CLASSIC)) {
@@ -238,6 +251,13 @@ function copyScoretk() {
   }
   console.log('  Copying scoretk...');
   ensureDir(path.join(DIST, 'scoretk'));
+  // Un build sans module d'engravement ne doit pas resservir ceux d'un build
+  // précédent : le réglage est alors désactivé dans l'interface.
+  if (!hasEngraving()) {
+    for (const file of SCORETK_ENGRAVE_FILES) {
+      fs.rmSync(path.join(DIST, 'scoretk', file), { force: true });
+    }
+  }
   for (const file of fs.readdirSync(SCORETK_CLASSIC)) {
     // Seuls le JS et le wasm servent au navigateur
     if (!file.endsWith('.js') && !file.endsWith('.wasm')) continue;
@@ -261,10 +281,18 @@ function readScoretk() {
   }
   const read = (file) => fs.readFileSync(path.join(SCORETK_CLASSIC, file), 'utf-8');
   console.log('  Reading scoretk...');
-  return {
+  const inline = {
     glue: read('scoretk_wasm.js'),
     wasm: fs.readFileSync(path.join(SCORETK_CLASSIC, 'scoretk_wasm_bg.wasm')).toString('base64'),
   };
+  // Le module d'engravement est chargé à la place du module de conversion
+  // quand il est disponible : il expose la même API plus `engrave`.
+  if (hasEngraving()) {
+    console.log('  Reading scoretk engraving module...');
+    inline.engraveGlue = read('scoretk_engrave.js');
+    inline.engraveWasm = fs.readFileSync(path.join(SCORETK_CLASSIC, 'scoretk_engrave_bg.wasm')).toString('base64');
+  }
+  return inline;
 }
 
 // Copie les échantillons dans dist/samples ; renvoie la liste des fichiers
@@ -458,6 +486,10 @@ async function build() {
   console.log('  -> dist/verovio-toolkit-wasm.js (partitura)');
 
   const scoretkAvailable = copyScoretk();
+  const engravingAvailable = scoretkAvailable && hasEngraving();
+  console.log(engravingAvailable
+    ? '  Module d’engravement scoretk présent'
+    : '  Attention : module d’engravement scoretk absent, moteur verovio seul');
   copyExsurge();
   copyNabcFonts();
   const sampleAssets = copySamples();
@@ -476,16 +508,30 @@ async function build() {
   // module formats (scoretkFrom) : ils sont injectés avant son code, comme
   // dans le build SPA.
   fs.writeFileSync(path.join(DIST, 'worker.js'), `${formatsJs}\n${timelineJs}\n${workerJs}`);
+  // Le worker est (re)créé au démarrage et à chaque changement de moteur :
+  // un seul moteur de rendu est instancié à la fois (et un seul wrapper
+  // scoretk, les deux wrappers ne pouvant coexister dans un même Worker).
   const workerSetup = `
     (function() {
-      var worker = new Worker('worker.js');
-      window.__musicaWorker = worker;
-
-      // The worker loads Verovio itself (importScripts)
-      worker.postMessage({
-        type: 'setVerovioUrl',
-        url: 'verovio-toolkit-wasm.js'
-      });
+      window.__musicaStartWorker = function() {
+        var previous = window.__musicaWorker;
+        if (previous) { try { previous.terminate(); } catch (e) {} }
+        var worker = new Worker('worker.js');
+        window.__musicaWorker = worker;
+        if (window.__musicaAttachWorker) window.__musicaAttachWorker(worker);
+        // Le moteur est communiqué avant tout chargement.
+        worker.postMessage({
+          type: 'setEngine',
+          engine: window.__musicaRenderEngine || 'scoretk',
+          engravingAvailable: window.__musicaScoretkEngraveAvailable === true
+        });
+        // Le worker charge Verovio lui-même (importScripts) quand il en a besoin.
+        worker.postMessage({
+          type: 'setVerovioUrl',
+          url: 'verovio-toolkit-wasm.js'
+        });
+        return worker;
+      };
     })();
   `;
 
@@ -508,6 +554,7 @@ async function build() {
     appJs,
     buildDate,
     scoretkAvailable,
+    engravingAvailable,
     samplesAvailable,
     importAccept: importAccept(formats, scoretkAvailable),
   });
@@ -548,6 +595,10 @@ async function buildSpa() {
   const { mxlJs, storageJs, svgCacheJs, playbackCacheJs, midiJs, formatsJs, timelineJs, i18nJs, audioJs, playbackJs, workerJs, appJs } = compileScripts();
   const scoretkInline = readScoretk();
   const scoretkAvailable = !!scoretkInline;
+  const engravingAvailable = !!(scoretkInline && scoretkInline.engraveGlue);
+  console.log(engravingAvailable
+    ? '  Module d’engravement scoretk présent'
+    : '  Attention : module d’engravement scoretk absent, moteur verovio seul');
   // exsurge est inliné en texte brut, évalué seulement au premier gabc ; les
   // polices NABC aussi, chacune seulement si un gabc annonce nabc-lines.
   const exsurgeJs = escapeScript(readExsurge());
@@ -574,25 +625,41 @@ ${workerJs}
 
   const workerSetup = `
     (function() {
-      var workerCode = document.getElementById('worker-src').textContent;
-      var blob = new Blob([workerCode], {type: 'application/javascript'});
-      var workerUrl = URL.createObjectURL(blob);
-      var worker = new Worker(workerUrl);
-      window.__musicaWorker = worker;
-      window.__musicaWorkerUrl = workerUrl;
-
-      // Tell worker Verovio is already loaded (inline)
-      worker.postMessage({type: 'verovioInline'});
-
-      // scoretk (MuseScore, LilyPond, ABC, MIDI): glue and wasm are inlined too
-      var scoretkGlue = document.getElementById('scoretk-wasm-src');
-      if (scoretkGlue) {
+      window.__musicaStartWorker = function() {
+        var previous = window.__musicaWorker;
+        if (previous) { try { previous.terminate(); } catch (e) {} }
+        if (window.__musicaWorkerUrl) URL.revokeObjectURL(window.__musicaWorkerUrl);
+        var workerCode = document.getElementById('worker-src').textContent;
+        var blob = new Blob([workerCode], {type: 'application/javascript'});
+        var workerUrl = URL.createObjectURL(blob);
+        var worker = new Worker(workerUrl);
+        window.__musicaWorker = worker;
+        window.__musicaWorkerUrl = workerUrl;
+        if (window.__musicaAttachWorker) window.__musicaAttachWorker(worker);
         worker.postMessage({
-          type: 'scoretkInline',
-          glue: scoretkGlue.textContent,
-          wasm: document.getElementById('scoretk-wasm-b64').textContent
+          type: 'setEngine',
+          engine: window.__musicaRenderEngine || 'scoretk',
+          engravingAvailable: window.__musicaScoretkEngraveAvailable === true
         });
-      }
+        // Verovio est déjà chargé (inline) dans le code du worker.
+        worker.postMessage({type: 'verovioInline'});
+        // scoretk (MuseScore, LilyPond, ABC, MIDI) : glue et wasm inlinés.
+        var scoretkGlue = document.getElementById('scoretk-wasm-src');
+        if (scoretkGlue) {
+          var message = {
+            type: 'scoretkInline',
+            glue: scoretkGlue.textContent,
+            wasm: document.getElementById('scoretk-wasm-b64').textContent
+          };
+          var engraveGlue = document.getElementById('scoretk-engrave-src');
+          if (engraveGlue) {
+            message.engraveGlue = engraveGlue.textContent;
+            message.engraveWasm = document.getElementById('scoretk-engrave-b64').textContent;
+          }
+          worker.postMessage(message);
+        }
+        return worker;
+      };
     })();
   `;
 
@@ -619,6 +686,7 @@ ${workerJs}
     appJs,
     buildDate,
     scoretkAvailable,
+    engravingAvailable,
     scoretkInline,
     exsurgeJs,
     nabcFonts,
