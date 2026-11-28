@@ -1,7 +1,16 @@
-# Web Worker — Verovio rendering with movement support
-# Supports multiple movements loaded sequentially
+# Web Worker — moteurs de rendu (scoretk ou Verovio) avec découpage en
+# mouvements. Un seul moteur est instancié par Worker : le changement de moteur
+# recrée le Worker côté page.
 
 tk = null
+# Moteur choisi ("scoretk" par défaut quand le module d'engravement est
+# présent, sinon "verovio"). Communiqué par la page avant tout chargement.
+renderEngine = "scoretk"
+engravingAvailable = false
+engine = null  # instance de l'interface de rendu courante
+engineInit = null
+verovioReadyResolve = null
+verovioReady = new Promise (resolve) -> verovioReadyResolve = resolve
 verovioLoaded = false
 movements = {}  # movementId -> {pageCount, loaded, xml, options}
 currentMovement = null
@@ -22,6 +31,9 @@ sourcePlaybackPending = {}  # même clé -> promesse en cours
 # leur timeline scoretk ne dépendent ni de la mise en page ni des voix masquées :
 # un rechargement à XML inchangé (keepSources) les conserve.
 clearMovements = (keepSources = false) ->
+  # Le handle scoretk possède la partition parsée : le libérer avant d'en
+  # créer un autre (un seul handle vivant à la fois).
+  engine?.free()
   movements = {}
   currentMovement = null
   playbackCache = {}
@@ -106,13 +118,17 @@ initVerovio = (resolve, reject) ->
 
   verovioReady.then ->
     tk = new verovio.toolkit()
+    verovioReadyResolve tk
     resolve()
   .catch (err) ->
     reject(err)
 
-# Load the scoretk converter once: the package in the normal build, the
-# inlined glue and wasm module in the SPA. Both resolve an object exposing
-# convert(bytes, {from, to}) -> Uint8Array.
+# Charge scoretk une seule fois : module de gravure quand le moteur scoretk est
+# actif (il contient toute l'API de conversion, il remplace donc le module de
+# conversion), module de conversion seul avec Verovio. En SPA, glue et wasm
+# sont inlinés ; sinon le wrapper « classic » est importé. Les deux wrappers ne
+# doivent jamais être chargés dans le même Worker.
+useEngraving = -> renderEngine is "scoretk" and engravingAvailable
 loadScoretk = ->
   return scoretkLoad if scoretkLoad
   scoretkLoad = new Promise (resolve, reject) ->
@@ -120,14 +136,25 @@ loadScoretk = ->
       if scoretkInline
         # SPA : évaluer le glue wasm-bindgen (portée globale) puis lui donner
         # le module compilé depuis le .wasm inliné en base64.
-        self.eval scoretkInline.glue + '\nself.wasm_bindgen = wasm_bindgen;'
-        bytes = Uint8Array.from atob(scoretkInline.wasm), (c) -> c.charCodeAt 0
-        module = new WebAssembly.Module bytes
-        self.wasm_bindgen { module_or_path: module }
-          .then -> resolve self.wasm_bindgen
-          .catch reject
+        if useEngraving() and scoretkInline.engraveGlue
+          self.eval scoretkInline.engraveGlue + '\nself.__scoretkEngraveBindgen = wasm_bindgen;'
+          bytes = Uint8Array.from atob(scoretkInline.engraveWasm), (c) -> c.charCodeAt 0
+          module = new WebAssembly.Module bytes
+          self.__scoretkEngraveBindgen { module_or_path: module }
+            .then -> resolve self.__scoretkEngraveBindgen
+            .catch reject
+        else
+          self.eval scoretkInline.glue + '\nself.wasm_bindgen = wasm_bindgen;'
+          bytes = Uint8Array.from atob(scoretkInline.wasm), (c) -> c.charCodeAt 0
+          module = new WebAssembly.Module bytes
+          self.wasm_bindgen { module_or_path: module }
+            .then -> resolve self.wasm_bindgen
+            .catch reject
       else
-        importScripts 'scoretk/scoretk.js'
+        importScripts if useEngraving()
+          'scoretk/scoretk-engrave.js'
+        else
+          'scoretk/scoretk.js'
         unless self.scoretk?.ready
           reject new Error "paquet scoretk absent : conversion de partitions désactivée"
           return
@@ -144,6 +171,143 @@ loadScoretk = ->
 # le contenu.
 scoretkFrom = self.__musicaFormats?.scoretkFrom
 
+# --- Interface de rendu ------------------------------------------------------
+# Une seule interface pour les deux moteurs : load, setOptions, pageCount,
+# renderPage, relayout, pageOfElement (pages 1-basées ou null) et timemap
+# ({ids, pages}, pages 1-basées). `free` libère le handle scoretk ; le toolkit
+# Verovio est partagé par le Worker et n'a rien à libérer ici.
+
+class VerovioEngine
+  constructor: (@tk) -> @name = "verovio"
+
+  setOptions: (options) -> @tk.setOptions options
+  load: (xml) -> @tk.loadData xml
+  pageCount: -> @tk.getPageCount()
+  renderPage: (page) -> @tk.renderToSVG page
+  relayout: (options) ->
+    @tk.setOptions options if options?
+    @tk.redoLayout()
+  # getPageWithElement renvoie déjà une page 1-basée.
+  pageOfElement: (id) -> @tk.getPageWithElement id
+  timemap: (measureStart = 0) ->
+    timemap = @tk.renderToTimemap {includeMeasures: true}
+    unless Array.isArray timemap
+      throw new Error "Verovio n'a produit aucun timemap"
+    ids = []
+    pages = []
+    seen = new Set()
+    for entry in timemap
+      continue unless entry?.measureOn?
+      id = String entry.measureOn
+      base = id.replace /-rend\d+$/, ''
+      continue if seen.has base
+      seen.add base
+      ids.push id
+      page = @tk.getPageWithElement id
+      pages.push if page > 0 then page else null
+    {ids, pages}
+  free: -> null
+
+class ScoretkEngine
+  constructor: (@api) ->
+    @name = "scoretk"
+    @handle = null
+    @options = {}
+
+  setOptions: (options) -> @options = Object.assign {}, options
+  load: (xml) ->
+    # Un seul handle vivant : libérer le précédent avant d'en créer un autre.
+    @handle?.free()
+    @handle = null
+    try
+      @handle = @api.engrave new TextEncoder().encode(xml), @options
+    catch err
+      console.error "Gravure scoretk impossible : #{err.message or err}"
+      return false
+    true
+  pageCount: -> @handle?.pageCount() ? 0
+  # renderPage est 0-basé côté scoretk, l'interface du worker est 1-basée.
+  renderPage: (page) -> @handle?.renderPage(page - 1) ? ""
+  relayout: (options) ->
+    return unless @handle?
+    if options?
+      @options = Object.assign {}, @options, options
+      @handle.relayout options
+    else
+      @handle.relayout()
+  pageOfElement: (id) ->
+    page = @handle?.pageOfElement id
+    return null unless page?
+    page + 1  # 0-basé côté scoretk
+  # scoretk n'a pas de renderToTimemap : la layout JSON porte les ids de note
+  # (m{n}-s…), dont on tire l'ordinal de mesure, et la page de chaque note.
+  # pageOfElement fait la jointure id -> page demandée par le suivi.
+  timemap: (measureStart = 0) ->
+    return {ids: [], pages: []} unless @handle?
+    layouts = JSON.parse @handle.layout()
+    layouts = [layouts] unless Array.isArray layouts
+    entries = []
+    seen = new Set()
+    for layout, pageIndex in layouts
+      for note in (layout.notes ? [])
+        match = /^m(\d+)-/.exec String(note.id ? "")
+        continue unless match
+        ordinal = parseInt match[1], 10
+        # Les ids de la timeline scoretk sont globaux au fichier, ceux du SVG
+        # sont locaux au mouvement : décale les ids du pont de measureStart.
+        id = "p0-m#{ordinal + measureStart}"
+        continue if seen.has id
+        seen.add id
+        page = Number note.page
+        page = pageIndex unless isFinite(page)
+        resolved = @pageOfElement note.id
+        page = resolved if resolved?
+        entries.push {ordinal, id, page: page + 1}
+    entries.sort (a, b) -> a.ordinal - b.ordinal
+    {ids: (entry.id for entry in entries), pages: (entry.page for entry in entries)}
+  free: ->
+    @handle?.free()
+    @handle = null
+
+# Prépare le moteur choisi, une seule fois. Verovio n'est même pas chargé quand
+# le moteur scoretk est actif ; avec Verovio, scoretk reste chargé à la demande
+# pour le MIDI et la timeline.
+ensureEngine = ->
+  return Promise.resolve(engine) if engine
+  return engineInit if engineInit
+  engineInit = (if renderEngine is "scoretk" then loadScoretk() else verovioReady)
+    .then (module) ->
+      engine = if renderEngine is "scoretk"
+        new ScoretkEngine module
+      else
+        new VerovioEngine module
+      engine
+  engineInit
+
+# Options de rendu d'un mouvement, traduites pour le moteur courant. Les noms
+# Verovio sont acceptés tels quels par scoretk (EngraveOptions::from_verovio),
+# mais on lui passe des nombres (pas de chaîne vide) et les tailles de voix
+# directement en partSizes plutôt que de réécrire le <staff-size> du XML.
+renderOptions = (base, xml) ->
+  return base unless renderEngine is "scoretk"
+  {parts} = readPartInfo xml
+  partSizes = {}
+  for part, index in parts
+    size = base.partSizes?[part.label]
+    partSizes[index] = size if size? and size isnt 100
+  {
+    from: "musicxml"
+    pageWidth: base.pageWidth
+    pageHeight: base.pageHeight
+    scale: base.scale
+    lyricSize: base.lyricSize
+    adjustPageHeight: base.adjustPageHeight
+    condense: base.condense is "auto"
+    systemMaxPerPage: base.systemMaxPerPage
+    transpose: parseInt(base.transpose, 10) or 0
+    partSizes
+  }
+
 # Render one page of the currently loaded movement and send it back
 postPage = (movementId, pageNumber) ->
   self.postMessage {
@@ -151,10 +315,10 @@ postPage = (movementId, pageNumber) ->
     movementId
     page: pageNumber
     loadToken: movements[movementId]?.loadToken
-    svg: tk.renderToSVG pageNumber
+    svg: engine.renderPage pageNumber
   }
 
-# Nombre de systèmes d'une page SVG : Verovio les écrit <g class="system">.
+# Nombre de systèmes d'une page SVG : les deux moteurs écrivent <g class="system">.
 systemCount = (svgString) ->
   (String(svgString ? "").match(/<g\b[^>]*class="system"/g) or []).length
 
@@ -165,8 +329,8 @@ systemCount = (svgString) ->
 # mise en page naturelle. En mode horizontal, une page ne contient qu'un
 # système (systemMaxPerPage) : sans cela, une page suivante ou un mouvement
 # moins fourni en afficherait deux, superposés dans la vue paginée.
-loadMovement = (movementId, xmlString, pageWidth, pageHeight, scale = 40, textSize = 100, sourceId = null, measureStart = 0, measureEnd = null, transpose = 0, mode = null, hideEmptyStaves = false, loadToken = null) ->
-  options = {
+loadMovement = (movementId, xmlString, pageWidth, pageHeight, scale = 40, textSize = 100, sourceId = null, measureStart = 0, measureEnd = null, transpose = 0, mode = null, hideEmptyStaves = false, loadToken = null, partSizes = null) ->
+  base = {
     breaks: "auto"
     adjustPageHeight: true
     pageWidth: pageWidth
@@ -191,9 +355,11 @@ loadMovement = (movementId, xmlString, pageWidth, pageHeight, scale = 40, textSi
     # Verovio accepte un nombre de demi-tons signé. La valeur vide annule une
     # transposition précédente du toolkit ; 0 laisse donc le rendu inchangé.
     transpose: if transpose then String(transpose) else ""
+    partSizes
   }
-  tk.setOptions options
-  loaded = tk.loadData xmlString
+  options = renderOptions base, xmlString
+  engine.setOptions options
+  loaded = engine.load xmlString
   unless loaded
     self.postMessage {
       type: "error"
@@ -202,18 +368,17 @@ loadMovement = (movementId, xmlString, pageWidth, pageHeight, scale = 40, textSi
       message: "Failed to load movement data"
     }
     return
-  pageCount = tk.getPageCount()
+  pageCount = engine.pageCount()
   # Page 1 déjà rendue par la détection : elle est renvoyée telle quelle plutôt
   # que rendue une seconde fois.
   firstPageSvg = null
   unless mode in ["horizontal", "vertical"]
-    firstPageSvg = if pageCount > 0 then tk.renderToSVG(1) else null
+    firstPageSvg = if pageCount > 0 then engine.renderPage(1) else null
     mode = if systemCount(firstPageSvg) <= 1 then "horizontal" else "vertical"
     if mode is "horizontal" and pageCount > 0
       options.systemMaxPerPage = 1
-      tk.setOptions {systemMaxPerPage: 1}
-      tk.redoLayout()
-      pageCount = tk.getPageCount()
+      engine.relayout renderOptions(Object.assign({}, base, {systemMaxPerPage: 1}), xmlString)
+      pageCount = engine.pageCount()
       firstPageSvg = null
   mv = {
     pageCount
@@ -226,8 +391,8 @@ loadMovement = (movementId, xmlString, pageWidth, pageHeight, scale = 40, textSi
   }
   mv.loadSeq = ++movementLoadSeq
   mv.loadToken = loadToken
-  # Pont mesure écrite -> page : le SEUL usage de renderToTimemap. Il est
-  # construit ici, sur le mouvement (indices locaux), une fois pour toutes.
+  # Pont mesure écrite -> page : `timemap()` de l'interface de rendu, construit
+  # ici, sur le mouvement (indices locaux), une fois pour toutes.
   try
     pageIndex = buildPageIndex movementId, mv
     mv.pageByWrittenIndex = pageIndex.pages
@@ -265,8 +430,8 @@ switchToMovement = (movementId) ->
   unless mv?.loaded
     return false
   # Reload the movement data only if movement changed
-  tk.setOptions mv.options
-  loaded = tk.loadData mv.xml
+  engine.setOptions mv.options
+  loaded = engine.load mv.xml
   unless loaded
     return false
   currentMovement = movementId
@@ -595,21 +760,7 @@ countWrittenMeasures = (xml) ->
 # mesure écrite. La correspondance avec la timeline se fait par xmlId, jamais
 # par position. En cas d'écart avec le XML du mouvement, on journalise.
 buildPageIndex = (movementId, mv) ->
-  timemap = tk.renderToTimemap({includeMeasures: true})
-  unless Array.isArray timemap
-    throw new Error "Verovio n'a produit aucun timemap pour le mouvement #{movementId}"
-  pages = []
-  ids = []
-  seen = new Set()
-  for entry in timemap
-    continue unless entry?.measureOn?
-    id = String entry.measureOn
-    base = id.replace /-rend\d+$/, ''
-    continue if seen.has base
-    seen.add base
-    ids.push id
-    page = tk.getPageWithElement id
-    pages.push if page > 0 then page else null
+  {ids, pages} = engine.timemap(mv.measureStart ? 0)
   written = countWrittenMeasures mv.xml
   if written > 0 and pages.length isnt written
     console.warn "Pont mesure→page incohérent (mouvement #{movementId}) : " +
@@ -631,7 +782,7 @@ encodeBase64 = (bytes) ->
 # marqueurs d'un rendu antérieur, même si la conversion était encore en vol).
 playbackCacheKey = (movementId, linearRepeats, measureStart = 0, measureEnd = null, loadSeq = null) ->
   bounds = "#{measureStart}:#{measureEnd ? ''}"
-  "#{movementId}:#{if linearRepeats then 'linear' else 'expanded'}:#{bounds}:#{loadSeq ? ''}"
+  "#{renderEngine}:#{movementId}:#{if linearRepeats then 'linear' else 'expanded'}:#{bounds}:#{loadSeq ? ''}"
 
 sourcePlaybackKey = (sourceId, linearRepeats) ->
   "#{sourceId}:#{if linearRepeats then 'linear' else 'expanded'}"
@@ -790,6 +941,16 @@ buildPlaybackData = (movementId, linearRepeats = false, measureStart, measureEnd
           mark.id = key
         else if previousVid?
           mark.id = previousVid
+      if renderEngine is "scoretk"
+        # Le SVG scoretk nomme ses mesures p{part}-m{ordinal local} ; la
+        # timeline et le pont utilisent l'ordinal global au fichier. Ramener
+        # l'id au repère local pour que getElementById et le surlignage
+        # trouvent la mesure affichée (multi-repos compris, par repli).
+        for mark in marks
+          suffix = /-m(\d+)$/.exec String(mark.id)
+          continue unless suffix?
+          local = Math.max 0, (parseInt(suffix[1], 10) - start)
+          mark.id = String(mark.id).replace(/-m\d+$/, "-m#{local}")
     else
       verovioByXmlId = new Map()
       for entry in (source.timeline.measures ? [])
@@ -801,6 +962,20 @@ buildPlaybackData = (movementId, linearRepeats = false, measureStart, measureEnd
         bridged = verovioByXmlId.get String(mark.id)
         mark.id = bridged if bridged?
     data.syncMarks = marks
+    # Suivi et surlignage fins : les ids de note de convertWithTimeline sont
+    # ceux des <g class="note"> du SVG scoretk, et pageOfElement les retrouve.
+    if renderEngine is "scoretk"
+      data.noteMarks = []
+      for note in (source.timeline.notes ? [])
+        measure = Number note.measure
+        continue unless measure >= start and (not stop? or measure < stop)
+        t = Number note.timeUs
+        continue unless isFinite t and note.xmlId?
+        data.noteMarks.push {
+          t: Math.round((t - slice.offsetUs) / 1000)
+          id: String note.xmlId
+          measure
+        }
     playbackCache[cacheKey] = data
     data
 
@@ -876,19 +1051,28 @@ renderMovementPage = (movementId, pageNumber) ->
 
 handleMessage = (e) ->
   { type } = e.data
-  # These need the toolkit: keep them instead of dropping them before initialization.
-  # registerSource doit rester dans la file pour préserver son ordre relatif avec
-  # clearMovements : sinon un clearMovements rejoué efface la source déjà enregistrée.
-  if not tk and type in ["loadMovement", "renderMovementPage", "clearMovements", "getPlaybackData", "registerSource"]
+  # Ces messages attendent le moteur choisi (et, avec Verovio, le module
+  # scoretk de conversion). registerSource doit rester dans la file pour
+  # préserver son ordre relatif avec clearMovements.
+  if not engine and type in ["loadMovement", "renderMovementPage", "clearMovements", "getPlaybackData", "registerSource"]
     pending.push e.data
     return
   try
     switch type
+      when "setEngine"
+        # Toujours premier message du Worker, avant tout chargement.
+        renderEngine = if e.data.engine is "verovio" then "verovio" else "scoretk"
+        engravingAvailable = e.data.engravingAvailable is true
+        if renderEngine is "scoretk" and not engravingAvailable
+          renderEngine = "verovio"
+
       when "verovioInline"
-        # Verovio is inlined in SPA mode - initialize it
+        # Verovio est inliné dans le SPA ; avec le moteur scoretk, ne pas
+        # l'instancier : un seul moteur à la fois.
         verovioLoaded = true
+        return unless renderEngine is "verovio"
         initVerovio(
-          -> notifyReady()
+          -> ensureEngine().then notifyReady
           (err) ->
             self.postMessage {
               type: "error"
@@ -897,17 +1081,33 @@ handleMessage = (e) ->
         )
 
       when "setVerovioUrl"
-        loadVerovio(e.data.url)
-          .then ->
-            notifyReady()
+        if renderEngine is "verovio"
+          loadVerovio(e.data.url)
+            .then -> ensureEngine()
+            .then notifyReady
+            .catch (err) ->
+              self.postMessage {
+                type: "error"
+                message: "Failed to load Verovio: #{err.message or String(err)}"
+              }
+        else
+          # scoretk suffit : ni import ni création du toolkit Verovio.
+          ensureEngine()
+            .then notifyReady
+            .catch (err) ->
+              self.postMessage {
+                type: "error"
+                message: "Failed to load scoretk: #{err.message or String(err)}"
+              }
+
+      when "init"
+        ensureEngine()
+          .then notifyReady
           .catch (err) ->
             self.postMessage {
               type: "error"
-              message: "Failed to load Verovio: #{err.message or String(err)}"
+              message: "Failed to initialize render engine: #{err.message or String(err)}"
             }
-
-      when "init"
-        notifyReady() if tk
 
       when "scoretkInline"
         scoretkInline = e.data
@@ -1010,8 +1210,9 @@ handleMessage = (e) ->
           scrollMode
           hideEmptyStaves
           loadToken
+          partSizes
         } = e.data
-        loadMovement movementId, xmlString, pageWidth, pageHeight, scale, textSize, sourceId, measureStart, measureEnd, transpose, scrollMode, hideEmptyStaves, loadToken
+        loadMovement movementId, xmlString, pageWidth, pageHeight, scale, textSize, sourceId, measureStart, measureEnd, transpose, scrollMode, hideEmptyStaves, loadToken, partSizes
 
       when "renderMovementPage"
         {
@@ -1052,13 +1253,13 @@ handleMessage = (e) ->
       message: err.message or String(err)
     }
 
-# Replay the messages received before Verovio was ready, in arrival order
+# Replay the messages received before the render engine was ready, in order
 flushPending = ->
   queued = pending
   pending = []
   handleMessage {data} for data in queued
 
-# Tell the app Verovio is ready, then process the messages that arrived too early
+# Tell the app the engine is ready, then process the messages that arrived early
 notifyReady = ->
   self.postMessage {type: "ready"}
   flushPending()
@@ -1077,7 +1278,15 @@ if typeof module isnt 'undefined' and module?.exports?
     # Crochets de test : injecter un toolkit factice, déclencher le flush des
     # messages en attente et lire l'état interne des sources.
     __test: {
-      setToolkit: (value) -> tk = value
+      setToolkit: (value) ->
+        tk = value
+        engine = new VerovioEngine value
+      setEngine: (name, available = true) ->
+        renderEngine = name
+        engravingAvailable = available
+        engine = null
+        engineInit = null
+      getEngineName: -> engine?.name ? null
       notifyReady
       getSources: -> sources
       getSourcePlayback: -> sourcePlayback
