@@ -4,6 +4,7 @@ const path = require('path');
 const L = require('./lib');
 
 const PAGES = ['index.html', 'spa.html'];
+const MOVEMENTS = path.join(__dirname, 'fixtures', 'movements.xml');
 
 async function navigate(page) {
   const initial = await L.pageInfo(page);
@@ -403,6 +404,65 @@ async function runPage(browser, url, pageName, results) {
       L.record(results, '6. Erreurs JS (horizontal)', pageName, relevant.length ? 'ÉCHEC' : 'OK', relevant.join(' | '));
     } catch (e) {
       L.record(results, '1. Réouverture page mémorisée (horizontal)', pageName, 'ÉCHEC', 'exception du test : ' + e.message);
+    }
+    await ctx.close();
+  }
+
+  // --- déduplication et ordre d'utilisation de la bibliothèque ---
+  {
+    const { page, ctx, errors } = await L.newPage(browser, url, { pageName });
+    try {
+      await L.waitReady(page);
+      await L.importFile(page, MOVEMENTS);
+      await L.waitFirstSvg(page, 120000);
+      await L.importFile(page, MOVEMENTS);
+      await L.waitFirstSvg(page, 120000);
+
+      await L.openLibrary(page);
+      const entriesAfterTwice = await L.libraryEntries(page);
+      const dbCount = await page.evaluate(() => new Promise((resolve) => {
+        const req = indexedDB.open('musica');
+        req.onsuccess = () => {
+          const all = req.result.transaction('files', 'readonly').objectStore('files').getAll();
+          all.onsuccess = () => resolve(all.result.length);
+          all.onerror = () => resolve(-1);
+        };
+        req.onerror = () => resolve(-1);
+      }));
+      const dedupOk = entriesAfterTwice.length === 1 && entriesAfterTwice[0].name === 'movements' && dbCount === 1;
+      L.record(results, '1. Bibliothèque : importer deux fois le même fichier ne crée qu’une entrée', pageName,
+        dedupOk ? 'OK' : 'ÉCHEC', JSON.stringify({ entriesAfterTwice, dbCount }));
+
+      // La bibliothèque ouverte ne se rafraîchit pas d'elle-même après une
+      // écriture directe en base : on la ferme avant d'ajouter la seconde
+      // entrée, puis on la rouvre pour voir l'ordre réel.
+      await page.click('#library-close');
+      // Une autre entrée, ajoutée ensuite, est en tête ; rouvrir la première
+      // doit la remettre en tête à son tour.
+      await page.evaluate(async () => {
+        const data = new TextEncoder().encode('<score-partwise version="3.1"><part-list></part-list></score-partwise>');
+        await window.__musicaStorage.saveEntry('Autre partition', [{ name: 'autre.musicxml', data }]);
+      });
+      const waitTwoEntries = () => page.waitForFunction(
+        () => document.querySelectorAll('#library-list .library-item').length === 2,
+        null, { timeout: 10000 }
+      );
+      await L.openLibrary(page);
+      await waitTwoEntries();  // rendu asynchrone de la bibliothèque
+      const beforeOpen = (await L.libraryEntries(page)).map((e) => e.name);
+      await page.click('#library-list .library-item:nth-child(2) .library-item-info');
+      await L.waitFirstSvg(page, 120000);
+      await L.openLibrary(page);
+      await waitTwoEntries();
+      const afterOpen = (await L.libraryEntries(page)).map((e) => e.name);
+      const orderOk = beforeOpen[0] === 'Autre partition' && afterOpen[0] === 'movements' && afterOpen.length === 2;
+      L.record(results, '1. Bibliothèque : rouvrir une ancienne partition la remet en tête', pageName,
+        orderOk ? 'OK' : 'ÉCHEC', `avant ${JSON.stringify(beforeOpen)}, après ${JSON.stringify(afterOpen)}`);
+
+      const relevant = L.summarize(errors);
+      L.record(results, '6. Erreurs JS (déduplication)', pageName, relevant.length ? 'ÉCHEC' : 'OK', relevant.join(' | '));
+    } catch (e) {
+      L.record(results, '1. Bibliothèque : déduplication', pageName, 'ÉCHEC', 'exception du test : ' + e.message);
     }
     await ctx.close();
   }

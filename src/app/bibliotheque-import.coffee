@@ -190,7 +190,9 @@ hideLibrary = ->
 openFromLibrary = (id) ->
   hideLibrary()
   showLoading()
-  storage.getFile(id).then (file) ->
+  # La date d'utilisation est mise à jour avant le chargement : rouvrir une
+  # ancienne partition la remet en tête de la bibliothèque.
+  Promise.all([storage.getFile(id), storage.touchFile(id).catch -> undefined]).then ([file]) ->
     return showError(t "library.notFound") unless file
     currentFileId = id
     # ancienne entrée {xml} : une seule source texte
@@ -311,14 +313,20 @@ setupClearLibrary = ->
 startApp = ->
   # A file was already picked while the worker was starting: keep it
   return if currentSources?.length
-  flushStoredDeletes().then ->
-    renderHomeTexts()
-    renderRecentFiles()
-    storage.listFiles().then (files) ->
-      if files.length > 0
-        showLibrary()
-      else
-        showImport()
+  flushStoredDeletes()
+    .then ->
+      # Fusion unique des entrées déjà dupliquées avant tout affichage : les
+      # positions et réglages attachés à une copie sont conservés.
+      storage.migrateDuplicates().catch (err) ->
+        console.warn "Fusion des doublons impossible : #{err?.message or err}"
+    .then ->
+      renderHomeTexts()
+      renderRecentFiles()
+      storage.listFiles().then (files) ->
+        if files.length > 0
+          showLibrary()
+        else
+          showImport()
 
 # Navigation by tap
 setupNavigation = ->
