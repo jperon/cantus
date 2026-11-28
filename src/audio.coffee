@@ -327,10 +327,17 @@ notesToSchedule = (notes, index, fromTime, toTime) ->
 # Les segments sont exprimés dans l'unité des notes (secondes) ; le worker les
 # produit en millisecondes comme le reste du timemap, la conversion se fait
 # dans normalizePlaybackData.
-# Une note qui commence dans un segment est translatée et tronquée à la
-# frontière (dur' = min(dur, to - start)). Une note qui commence hors de tout
-# segment est écartée, ainsi qu'une note dont la durée restante serait nulle.
-# Le résultat est trié par start croissant puis par hauteur.
+# Une note qui commence dans un segment est translatée ; sa durée n'est
+# tronquée qu'à la fin d'une SUITE CONTIGUË de segments. Les segments du worker
+# sont ceux des mesures : une note liée qui traverse une barre reste un seul
+# note-on dans le MIDI (vérifié sur la sortie scoretk), donc une frontière
+# entre deux mesures consécutives ne doit surtout pas couper la note : la
+# couper provoquait un relâchement puis une nouvelle attaque (le « tac ») à
+# chaque mesure. Les trous entre segments (reprises linéaires, mesures
+# supprimées) restent, eux, des bornes : une note ne joue pas par-dessus.
+# Une note qui commence hors de tout segment est écartée, ainsi qu'une note
+# dont la durée restante serait nulle. Le résultat est trié par start croissant
+# puis par hauteur.
 remapNotesToSegments = (notes, segments) ->
   return notes unless Array.isArray(notes)
   seps = []
@@ -345,6 +352,16 @@ remapNotesToSegments = (notes, segments) ->
   # Les segments écrits sont disjoints ; on les trie par prudence et on
   # cherche pour chaque note le dernier segment dont from <= start.
   seps.sort (a, b) -> a.from - b.from
+  # Fin de la suite contiguë à laquelle appartient chaque segment. Une pause
+  # étend le `to` d'une mesure jusqu'au `from` de la suivante ; on accepte donc
+  # aussi un léger chevauchement dû à l'arrondi en millisecondes.
+  runEnd = new Array seps.length
+  for i in [seps.length - 1..0]
+    next = seps[i + 1]
+    if next? and next.from <= seps[i].to + 0.001
+      runEnd[i] = Math.max seps[i].to, runEnd[i + 1]
+    else
+      runEnd[i] = seps[i].to
   out = []
   for note in notes
     start = Number note.start
@@ -356,10 +373,11 @@ remapNotesToSegments = (notes, segments) ->
       if seps[mid].from <= start then lo = mid + 1 else hi = mid
     continue if lo is 0
     seg = seps[lo - 1]
-    continue if start >= seg.to
+    limit = runEnd[lo - 1]
+    continue if start >= limit
     duration = Number note.dur
     duration = 0 unless isFinite(duration) and duration > 0
-    remaining = seg.to - start
+    remaining = limit - start
     continue unless remaining > 0
     duration = remaining if duration > remaining
     continue unless duration > 0
