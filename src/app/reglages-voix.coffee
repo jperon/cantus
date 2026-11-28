@@ -355,8 +355,10 @@ partsVariant = ->
   # la page diffère de celle du texte brut.
   variant = "#{variant}|a" if readAltChords
   # Deux moteurs produisent des SVG et une pagination différents : les caches
-  # persistent (SVG et lecture) ne doivent jamais être partagés.
-  variant = "#{variant}|e#{renderEngine}"
+  # persistent (SVG et lecture) ne doivent jamais être partagés. Le défaut
+  # scoretk garde la clé historique ; les versions de cache sont bumpées pour
+  # ne pas resservir les pages Verovio d'avant l'ajout du moteur.
+  variant = "#{variant}|everovio" if renderEngine is "verovio"
   return variant if visualTranspose is 0
   "#{variant}|t#{visualTranspose}"
 

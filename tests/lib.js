@@ -83,6 +83,10 @@ async function launch() {
 // rechargement. Un test qui vérifie la détection par le navigateur passe
 // `language: null` à newPage et fournit un contexte à la locale voulue.
 const TEST_LANGUAGE = 'fr';
+// CANTUS_TEST_ENGINE=verovio force le réglage du moteur de rendu dans chaque
+// contexte : la campagne peut ainsi tourner sous les deux moteurs sans modifier
+// les scénarios. Sans variable, le défaut de l'application (scoretk) s'applique.
+const TEST_ENGINE = process.env.CANTUS_TEST_ENGINE || null;
 
 async function forceLanguage(ctx, language = TEST_LANGUAGE) {
   await ctx.addInitScript((code) => {
@@ -92,6 +96,17 @@ async function forceLanguage(ctx, language = TEST_LANGUAGE) {
       // page sans localStorage (about:blank) : sans effet
     }
   }, language);
+  if (TEST_ENGINE) {
+    await ctx.addInitScript((engine) => {
+      try {
+        const settings = JSON.parse(localStorage.getItem('musica-settings') || '{}');
+        settings.renderEngine = engine;
+        localStorage.setItem('musica-settings', JSON.stringify(settings));
+      } catch (e) {
+        // page sans localStorage : sans effet
+      }
+    }, TEST_ENGINE);
+  }
   return ctx;
 }
 

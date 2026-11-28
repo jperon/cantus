@@ -11,8 +11,10 @@
 # v4 : en mode horizontal, une page ne contient plus qu'un système
 # (systemMaxPerPage) : la pagination de ces fichiers change, et une page v3
 # pouvait en superposer deux. Ces entrées ne sont jamais resservies.
-CACHE_NAME = "musica-svg-cache-v4"
-LEGACY_CACHE_NAMES = ["musica-svg-cache-v1", "musica-svg-cache-v2", "musica-svg-cache-v3"]
+# v5 : ajout du moteur de rendu scoretk (défaut). Une entrée v4 a été gravée
+# par Verovio : sa pagination et ses ids ne sont pas ceux de scoretk.
+CACHE_NAME = "musica-svg-cache-v5"
+LEGACY_CACHE_NAMES = ["musica-svg-cache-v1", "musica-svg-cache-v2", "musica-svg-cache-v3", "musica-svg-cache-v4"]
 MAX_STORAGE_BYTES = 100 * 1024 * 1024  # 100 MB limit
 
 # Un put sur ce nombre déclenche la vérification du plafond de stockage :

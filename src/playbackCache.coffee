@@ -31,11 +31,13 @@
 # v9 : la lecture en notation carrée porte les notes de la source (noteMarks)
 # pour suivre et surligner la note jouée. Une entrée v8 n'a pas ces marqueurs
 # et ne doit jamais être resservie.
+# v10 : les marqueurs dépendent du moteur de rendu (scoretk par défaut). Une
+# entrée v9 calculée pour Verovio visait une autre pagination et d'autres ids.
 
 # IIFE : les modules inline partagent la portée globale. Sans cela, `cache`,
 # `get`, `set`… écraseraient ceux de svgCache.coffee (même page, scripts inline).
 do ->
-  CACHE_NAME = "musica-playback-cache-v9"
+  CACHE_NAME = "musica-playback-cache-v10"
   MAX_STORAGE_BYTES = 50 * 1024 * 1024  # 50 MB
 
   cache = null

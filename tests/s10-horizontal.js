@@ -19,7 +19,11 @@ async function openWithZoom(browser, url, pageName) {
   // Le zoom fait partie de la géométrie du rendu : il est posé avant le
   // démarrage de l'application, comme un réglage déjà enregistré.
   await ctx.addInitScript((zoom) => {
-    try { localStorage.setItem('musica-settings', JSON.stringify({ zoom })); } catch (e) { /* stockage absent */ }
+    try {
+      const settings = JSON.parse(localStorage.getItem('musica-settings') || '{}');
+      settings.zoom = zoom;
+      localStorage.setItem('musica-settings', JSON.stringify(settings));
+    } catch (e) { /* stockage absent */ }
   }, ZOOM);
   const { page, errors } = await L.newPage(browser, url, {
     pageName, context: ctx, viewport: VIEWPORT,

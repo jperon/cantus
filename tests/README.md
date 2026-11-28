@@ -78,6 +78,12 @@ parallèle :
 lancé en parallèle est plus longue qu'en série (les navigateurs se partagent
 le processeur) : c'est la durée du lot qui diminue.
 
+Pour rejouer les scénarios existants sous l'autre moteur (sans changer les
+scénarios), poser `CANTUS_TEST_ENGINE=verovio` : `tests/lib.js` écrit alors le
+réglage dans `localStorage` de chaque contexte. Sans cette variable, le moteur
+par défaut de l'application (scoretk quand le module d'engravement est présent)
+est utilisé.
+
 ### Convention de code de sortie
 
 - Un scénario navigateur **doit sortir en code non nul dès qu'une assertion
@@ -313,7 +319,7 @@ Le script produit `pwa/samples/manifest.json` et un Ogg par programme (voir
 
 ## Notes
 
-- Le cache persistant `musica-playback-cache-v8` stocke MIDI + `syncMarks` +
+- Le cache persistant `musica-playback-cache-v10` stocke MIDI + `syncMarks` +
   tempo initial du fichier (valeur et unité de battue) + position et durée du
   mouvement dans la source, compressés, avec une clé
   fichier/mouvement/largeur/hauteur/échelle/variante de voix et de mise en
