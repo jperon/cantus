@@ -16,6 +16,30 @@ async function waitNewSvg(page, timeout = 120000) {
   await page.waitForTimeout(800);
 }
 
+// Compte les rechargements : startLoad vide #page-current, ce qui retire les
+// SVG marqués par markSvg. Les ajouts de pages ultérieurs ne sont pas comptés.
+async function watchRenders(page) {
+  await page.evaluate(() => {
+    const slot = document.getElementById('page-current');
+    window.__testRenderCount = 0;
+    const isMarked = (node) => node.nodeType === 1 &&
+      (node.matches?.('svg[data-test-mark="1"]') || node.querySelector?.('svg[data-test-mark="1"]'));
+    window.__testRenderObserver = new MutationObserver((records) => {
+      if (records.some((r) => Array.from(r.removedNodes).some(isMarked))) {
+        window.__testRenderCount += 1;
+      }
+    });
+    window.__testRenderObserver.observe(slot, { childList: true, subtree: true });
+  });
+}
+
+async function readRenders(page) {
+  return page.evaluate(() => {
+    window.__testRenderObserver?.disconnect();
+    return window.__testRenderCount;
+  });
+}
+
 async function importLoaded(page, file, timeout = 300000) {
   await L.waitReady(page);
   await L.importFile(page, file);
@@ -42,14 +66,16 @@ async function openSettingsNarrow(page) {
   );
 }
 
-// Déplace le curseur « Taille du texte » comme un glissement utilisateur
-// (libellé en direct, puis enregistrement et rechargement).
+// Déplace le curseur « Taille du texte » comme un glissement utilisateur dans
+// le panneau ouvert, puis le referme pour appliquer le rendu.
 async function setTextSize(page, value) {
+  await L.openSettings(page);
   await page.$eval('#text-size-range', (el, v) => {
     el.value = String(v);
     el.dispatchEvent(new Event('input', { bubbles: true }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
   }, value);
+  await L.closeSettings(page);
 }
 
 // Mesures du premier SVG MusicXML affiché : taille d'une syllabe chantée et
@@ -331,7 +357,6 @@ async function runTextSize(browser, url, pageName, results) {
 
     await setTextSize(page, 100);
     await page.waitForTimeout(300);
-    await L.closeSettings(page);
 
     // MusicXML avec paroles : agrandir le texte ne touche pas la portée.
     await importLoaded(page, L.FILES.parolesXml, 60000);
@@ -440,16 +465,40 @@ async function runZoomAndScroll(browser, url, pageName, results) {
       const info0 = await L.pageInfo(page);
       const rect0 = await page.$eval('#page-current .scroll-page svg', (s) => { const r = s.getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height) }; });
       await L.markSvg(page);
+      await watchRenders(page);
       await L.openSettings(page);
       await page.$eval('#zoom-range', (el) => {
         el.value = '60';
         el.dispatchEvent(new Event('input', { bubbles: true }));
         el.dispatchEvent(new Event('change', { bubbles: true }));
       });
+      // Les deux réglages de rendu changés dans le même panneau ouvert ne
+      // doivent produire qu'un seul rechargement à la fermeture.
+      await page.$eval('#text-size-range', (el) => {
+        el.value = '150';
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      });
       await page.waitForTimeout(300);
+      const during = await page.evaluate(() => {
+        const saved = JSON.parse(localStorage.getItem('musica-settings') || '{}');
+        return {
+          marker: !!document.querySelector('#page-current .scroll-page svg[data-test-mark="1"]'),
+          renders: window.__testRenderCount,
+          zoom: saved.zoom,
+          textSize: saved.textSize,
+          textLabel: document.getElementById('text-size-value')?.textContent.trim(),
+        };
+      });
       const label = await page.textContent('#zoom-value');
       await L.closeSettings(page);
       await waitNewSvg(page);
+      const rendersAfter = await readRenders(page);
+      L.record(results, '3. Zoom et taille de texte : aucun rendu panneau ouvert, un seul à la fermeture', pageName,
+        during.marker && during.renders === 0 && rendersAfter === 1 &&
+        during.zoom === 60 && during.textSize === 150 && during.textLabel === '150 %' ? 'OK' : 'ÉCHEC',
+        `SVG marqué conservé : ${during.marker}, rendus ${during.renders} ouvert / ${rendersAfter} fermé, ` +
+        `réglages ${during.zoom}/${during.textSize}, libellé texte « ${during.textLabel} »`);
       await page.waitForTimeout(1200);
       const info1 = await L.pageInfo(page);
       const rect1 = await page.$eval('#page-current .scroll-page svg', (s) => { const r = s.getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height) }; });

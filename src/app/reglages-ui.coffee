@@ -604,7 +604,8 @@ setupSettings = ->
     renderPartsList()
     applyVoiceAudio labels
 
-  # Zoom slider: live label, apply on release
+  # Zoom : libellé en direct, valeur appliquée et enregistrée au relâchement,
+  # mais rendu reporté à la fermeture du panneau (comme les tailles de voix).
   $("zoom-range").addEventListener "input", (e) ->
     $("zoom-value").textContent = formatPercent e.target.value
 
@@ -614,12 +615,10 @@ setupSettings = ->
     settings = loadSettings()
     settings.zoom = val
     saveSettings settings
-    # Re-render current score with new zoom
-    if fileLoaded and currentSources?.length
-      reloadScore displayedPage()
+    partsChanged = true
 
   # Taille du texte : même comportement que le zoom (libellé en direct,
-  # enregistrement et rechargement à la fin du glissement).
+  # valeur appliquée et enregistrée au relâchement, rendu à la fermeture).
   $("text-size-range").addEventListener "input", (e) ->
     $("text-size-value").textContent = formatPercent e.target.value
 
@@ -629,8 +628,7 @@ setupSettings = ->
     settings = loadSettings()
     settings.textSize = textSize
     saveSettings settings
-    if fileLoaded and currentSources?.length
-      reloadScore displayedPage()
+    partsChanged = true
 
   # Theme buttons
   for btn in document.querySelectorAll(".theme-btn")

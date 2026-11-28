@@ -5,8 +5,9 @@
 // `startLoad` sans conserver les sources du worker avant 184f9de).
 //
 // Scénario par fichier : import, première lecture (données prêtes dans le
-// worker et dans les caches), arrêt, puis N fois : changement de zoom (appelle
-// `reloadScore`), attente de la fin du rechargement, puis mesure du délai
+// worker et dans les caches), arrêt, puis N fois : changement de zoom dans le
+// panneau puis fermeture (appelle `reloadScore`), attente de la fin du
+// rechargement, puis mesure du délai
 // entre le clic sur « lecture » et le passage effectif à l'état « playing ».
 //
 // Critère principal (100 % observable depuis la page, aucun fichier de src/
@@ -173,17 +174,19 @@ async function readProbe(page) {
 }
 
 // Change le zoom par le même chemin que le relâchement du curseur dans les
-// réglages : l'écouteur « change » de #zoom-range met currentScale à jour puis
-// appelle reloadScore. On attend ensuite la fin du rechargement (première page
-// affichée + chargement de fond terminé) pour que le clic sur lecture ne soit
-// pas mesuré pendant le rendu.
+// réglages : l'écouteur « change » de #zoom-range met currentScale à jour, puis
+// la fermeture du panneau déclenche reloadScore. On attend ensuite la fin du
+// rechargement (première page affichée + chargement de fond terminé) pour que le
+// clic sur lecture ne soit pas mesuré pendant le rendu.
 async function changeZoomAndWait(page, scale, timeout) {
   const before = await readProbe(page);
+  await L.openSettings(page);
   await page.$eval('#zoom-range', (el, value) => {
     el.value = String(value);
     el.dispatchEvent(new Event('input', { bubbles: true }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
   }, scale);
+  await L.closeSettings(page);
   await L.waitReady(page, timeout);
   await L.waitFirstSvg(page, timeout);
   await L.waitBackgroundLoaded(page, timeout);
