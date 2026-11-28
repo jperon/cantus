@@ -48,6 +48,41 @@ copie dans `dist/exsurge.min.js` (précaché par le service worker) et l'inline
 en `<script type="text/plain">` dans `spa.html`, évalué seulement au premier
 fichier GABC.
 
+### Moteur de rendu des partitions non grégoriennes
+
+Le panneau Réglages propose **Moteur de rendu** : `scoretk` (défaut) ou
+`Verovio`. Le chant grégorien en notation carrée reste sur exsurge, quel que
+soit ce choix. Le réglage global est conservé dans `musica-settings` ; changer
+de moteur recrée le worker (un seul moteur, et un seul wrapper scoretk, est
+instancié à la fois) puis recharge la partition courante sans reconvertir les
+sources. Les caches persistants SVG et de lecture portent le moteur dans leur
+variante : les pages d'un moteur ne sont jamais resservies par l'autre.
+
+Le moteur scoretk utilise le module optionnel d'engravement livré par
+`nix build .#wasm` du dépôt musescore (`esm/scoretk_engrave*`,
+`classic/scoretk_engrave*`, `classic/scoretk-engrave.js`). build.js le détecte
+dans `classic/` et le copie dans `dist/scoretk/` (PWA) ou l'inline dans
+`spa.html` ; le service worker le précache avec le reste du paquet. Ce module
+contient aussi l'API de conversion : il est chargé **à la place** du module de
+conversion, jamais en plus. Avec `SCORETK_PKG` pointant sur un paquet sans
+gravure (le paquet de conversion seul), le build réussit, le réglage est
+désactivé et une note l'explique ; Verovio reste utilisé. Le supplément est
+d'environ 465 ko bruts / 156 ko gzip, payés seulement par les utilisateurs qui
+choisissent scoretk.
+
+Le worker présente une interface unique (`load`, `setOptions`, `pageCount`,
+`renderPage`, `relayout`, `pageOfElement`, `timemap`) aux deux moteurs. Les
+options de mise en page (zoom, dimensions, taille des paroles, condensation,
+un système par page en horizontal, transposition visuelle) sont traduites pour
+scoretk. Les tailles de voix sont passées directement dans `partSizes` (index
+de partie → pourcentage) au lieu de réécrire `<staff-size>` dans le XML. Le
+pont mesure → page vient de `layout()` et de `pageOfElement(id)` côté scoretk,
+du `renderToTimemap` de Verovio sinon ; les ids de note de
+`convertWithTimeline` sont ceux des `<g class="note">` du SVG scoretk et
+servent au suivi fin et au surlignage. Le handle `Engraving` est libéré quand
+la partition change ou que le worker est recréé ; les pages sont rendues à la
+demande.
+
 Ces chemins ne sont pas des entrées Nix : `packages.default` est donc un
 script de construction (`cantus-site-build`) qui opère dans le dépôt courant,
 et **non** une dérivation hermétique du site. C'est volontaire : un build

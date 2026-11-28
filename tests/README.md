@@ -7,7 +7,11 @@ dans `dist/`, sans modifier `src/`, `pwa/` ni `build.js`.
 
 - `node_modules/` (le worktree peut pointer vers celui du dépôt principal :
   `ln -s ../cantus/node_modules node_modules`) ;
-- le paquet scoretk dans `../musescore/result/classic` (ou `$SCORETK_PKG`) ;
+- le paquet scoretk dans `../musescore/result/classic` (ou `$SCORETK_PKG`).
+  Pour tester le moteur scoretk (défaut), construire le paquet avec
+  `nix build .#wasm` dans `../musescore` et passer `SCORETK_PKG=<résultat>` :
+  le module optionnel `engrave` doit être présent. Sans lui, les scénarios
+  tournent encore sous Verovio et `s15-engine.js` vérifie le repli ;
 - Chromium du système (`/run/current-system/sw/bin/chromium`).
 
 ## Données de test
@@ -235,6 +239,11 @@ référence), `--samples` le build courant. Ce script n'est pas lancé par
   du protocole `web+musicxml` (`?file=`), et manifeste servi en POST
   multipart. `index.html` et `spa.html` (le `.mscz` seulement sur
   `index.html`).
+- `s15-engine.js` — moteur de rendu : défaut scoretk quand le module
+  d'engravement est présent, groupes et ids stables du SVG, marqueurs de la
+  timeline, bascule vers Verovio avec re-rendu de la partition courante,
+  persistance après rechargement, retour à scoretk ; sans module d'engravement,
+  repli Verovio et réglage désactivé. `index.html` et `spa.html`.
 - `s10-horizontal.js` — disposition : en mode horizontal, une page rendue ne
   contient jamais deux systèmes (Byrd à 1200×800 et zoom 40, première page à
   un système, deuxième à deux dans l'ancienne mise en page), sur toutes les
@@ -248,6 +257,13 @@ référence), `--samples` le build courant. Ce script n'est pas lancé par
 
 Le panneau Réglages expose :
 
+- **Moteur de rendu** (`scoretk`, défaut, ou `Verovio`) : partitions non
+  grégoriennes seulement ; le chant grégorien reste en notation carrée
+  (exsurge). Le réglage global est conservé dans `musica-settings`. Changer de
+  moteur recrée le worker et recharge la partition courante ; les caches SVG
+  et de lecture sont séparés par moteur. Quand le paquet scoretk du build n'a
+  pas de module d'engravement, les deux boutons sont désactivés et une note
+  indique le repli Verovio.
 - **Volume général** (0–100) : appliqué immédiatement et conservé dans
   `localStorage` (`musica-settings`).
 - **Disposition** (Auto / Horizontal / Vertical) : « Auto » décide sur la

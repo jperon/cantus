@@ -258,10 +258,10 @@ class ScoretkEngine
         id = "p0-m#{ordinal + measureStart}"
         continue if seen.has id
         seen.add id
-        page = Number note.page
+        page = Number note.page  # 0-basé dans la layout JSON
         page = pageIndex unless isFinite(page)
-        resolved = @pageOfElement note.id
-        page = resolved if resolved?
+        resolved = @pageOfElement note.id  # 1-basé dans l'interface du moteur
+        page = resolved - 1 if resolved?
         entries.push {ordinal, id, page: page + 1}
     entries.sort (a, b) -> a.ordinal - b.ordinal
     {ids: (entry.id for entry in entries), pages: (entry.page for entry in entries)}
