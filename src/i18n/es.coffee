@@ -27,7 +27,7 @@ registerLanguage 'es', 'Español',
   'settings.hideEmptyStaves': 'Ocultar pentagramas vacíos'
   'settings.hideEmptyStavesHint': 'En cada sistema excepto el primero, se ocultan los pentagramas sin notas.'
   'settings.readAltChords': 'Leer acordes en [alt:]'
-  'settings.readAltChordsHint': 'Un [alt:] cuyo contenido es un nombre de acorde LilyPond (p. ej. fis:m7/a) se muestra como símbolo de acorde.'
+  'settings.readAltChordsHint': 'Se aplica solo a partituras GABC: un [alt:] cuyo contenido es un nombre de acorde LilyPond (p. ej. fis:m7/a) se muestra como símbolo de acorde.'
   'settings.nabcFont': 'Fuente de neumas'
   'settings.nabcFontAria': 'Fuente de neumas para la notación cuadrada gabc'
   'settings.nabcFontHint': 'Dibuja los neumas de San Galo o de Laon de los archivos gabc que los contienen.'

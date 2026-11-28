@@ -504,10 +504,20 @@ resetTempoToFile = ->
   renderTempoUi()
   applyTempoToPlayback()
 
-# Fermer les réglages : applique en une seule fois les changements de voix
+# Fermer les réglages : applique en une seule fois les changements de voix,
+# de taille et de moteur. Le changement de moteur est le seul à recréer le worker
+# (un seul moteur instancié à la fois) ; il précède l'unique rechargement, qui
+# sert aussi les autres changements en attente.
 closeSettings = ->
   $("settings-overlay").classList.add "hidden"
-  if partsChanged
+  engineRestarted = false
+  settings = loadSettings()
+  wanted = settings.renderEngine
+  if engravingAvailable and wanted? and wanted isnt renderEngine
+    applyRenderEngine wanted
+    window.__musicaStartWorker()
+    engineRestarted = true
+  if partsChanged or engineRestarted
     partsChanged = false
     reloadScore displayedPage() if fileLoaded and currentSources?.length
 
@@ -546,6 +556,9 @@ openSettings = ->
   # Police des neumes : réglage utile seulement sur une source grégorienne en
   # notation carrée ; masqué ailleurs, comme la liste des voix sans voix.
   $("nabc-font-group")?.classList.toggle "hidden", not estGregorienAffiche()
+  # Accords [alt:] : réglage propre aux gabc, en exsurge comme dans la vue
+  # classique issue de scoretk ; masqué sur toute autre source.
+  $("read-alt-chords-group")?.classList.toggle "hidden", not estGabcAffiche()
   renderPartsList()
   renderTempoUi()
   renderTranspositionUi()
@@ -604,7 +617,8 @@ setupSettings = ->
     renderPartsList()
     applyVoiceAudio labels
 
-  # Zoom slider: live label, apply on release
+  # Zoom : libellé en direct, valeur appliquée et enregistrée au relâchement,
+  # mais rendu reporté à la fermeture du panneau (comme les tailles de voix).
   $("zoom-range").addEventListener "input", (e) ->
     $("zoom-value").textContent = formatPercent e.target.value
 
@@ -614,12 +628,10 @@ setupSettings = ->
     settings = loadSettings()
     settings.zoom = val
     saveSettings settings
-    # Re-render current score with new zoom
-    if fileLoaded and currentSources?.length
-      reloadScore displayedPage()
+    partsChanged = true
 
   # Taille du texte : même comportement que le zoom (libellé en direct,
-  # enregistrement et rechargement à la fin du glissement).
+  # valeur appliquée et enregistrée au relâchement, rendu à la fermeture).
   $("text-size-range").addEventListener "input", (e) ->
     $("text-size-value").textContent = formatPercent e.target.value
 
@@ -629,8 +641,7 @@ setupSettings = ->
     settings = loadSettings()
     settings.textSize = textSize
     saveSettings settings
-    if fileLoaded and currentSources?.length
-      reloadScore displayedPage()
+    partsChanged = true
 
   # Theme buttons
   for btn in document.querySelectorAll(".theme-btn")
@@ -673,20 +684,20 @@ setupSettings = ->
         if fileLoaded and currentSources?.length
           reloadScore displayedPage()
 
-  # Moteur de rendu : un seul moteur instancié à la fois, donc on recrée le
-  # worker puis on recharge la partition courante (sans reconvertir les
-  # sources, déjà en cache). Le chant grégorien reste sur exsurge.
+  # Moteur de rendu : le bouton actif et le réglage enregistré changent dès le
+  # clic ; le worker n'est recréé et la partition rechargée qu'à la fermeture
+  # du panneau, avec les autres changements en attente (une seule bascule).
+  # Revenir au moteur d'origine avant de fermer ne redémarre rien.
   for btn in document.querySelectorAll ".engine-btn"
     do (btn) ->
       btn.addEventListener "click", ->
         return unless engravingAvailable
-        return if btn.dataset.engine is renderEngine
+        engine = btn.dataset.engine
         settings = loadSettings()
-        settings.renderEngine = btn.dataset.engine
+        return if engine is (settings.renderEngine or renderEngine)
+        settings.renderEngine = engine
         saveSettings settings
-        applyRenderEngine settings.renderEngine
-        window.__musicaStartWorker()
-        reloadScore displayedPage() if fileLoaded and currentSources?.length
+        updateEngineButtons engine
 
   # Overlap select
   $("overlap-select").addEventListener "change", (e) ->
@@ -718,9 +729,12 @@ setupSettings = ->
 
   # Accords dans les [alt:] : le texte gabc réécrit change le rendu, donc
   # rechargement à la fermeture du panneau (comme la transposition visuelle).
+  # Le réglage est sans effet sur une autre source : même un changement
+  # programmatique de la case (panneau masqué) ne doit pas provoquer de rendu.
   altChordsBox = $("read-alt-chords")
   if altChordsBox
     altChordsBox.addEventListener "change", (e) ->
+      return unless estGabcAffiche()
       enabled = e.target.checked
       applyReadAltChords enabled
       settings = loadSettings()

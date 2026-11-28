@@ -27,7 +27,7 @@ registerLanguage 'it', 'Italiano',
   'settings.hideEmptyStaves': 'Nascondi i pentagrammi vuoti'
   'settings.hideEmptyStavesHint': 'In ogni sistema tranne il primo, i pentagrammi senza note sono nascosti.'
   'settings.readAltChords': 'Leggi gli accordi in [alt:]'
-  'settings.readAltChordsHint': 'Un [alt:] il cui contenuto è un nome di accordo LilyPond (ad es. fis:m7/a) viene mostrato come simbolo di accordo.'
+  'settings.readAltChordsHint': 'Si applica solo alle partiture GABC: un [alt:] il cui contenuto è un nome di accordo LilyPond (ad es. fis:m7/a) viene mostrato come simbolo di accordo.'
   'settings.nabcFont': 'Font dei neumi'
   'settings.nabcFontAria': 'Font dei neumi per la notazione quadrata gabc'
   'settings.nabcFontHint': 'Disegna i neumi di San Gallo o di Laon dei file gabc che li contengono.'

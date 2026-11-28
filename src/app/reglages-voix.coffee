@@ -123,12 +123,16 @@ applyLayoutSetting = (layout) ->
 # Moteur de rendu des scores non grégoriens. Sans module d'engravement dans ce
 # build, le réglage est forcé à Verovio et désactivé dans l'interface ; le
 # chant grégorien (exsurge) n'est pas concerné.
+updateEngineButtons = (engine) ->
+  for btn in document.querySelectorAll ".engine-btn"
+    btn.classList.toggle "active", btn.dataset.engine is engine
+
 applyRenderEngine = (engine) ->
   renderEngine = if engravingAvailable and engine is "verovio" then "verovio" else "scoretk"
   renderEngine = "verovio" unless engravingAvailable
   window.__musicaRenderEngine = renderEngine
+  updateEngineButtons renderEngine
   for btn in document.querySelectorAll ".engine-btn"
-    btn.classList.toggle "active", btn.dataset.engine is renderEngine
     btn.disabled = not engravingAvailable
   $("engine-hint")?.classList.toggle "hidden", engravingAvailable
 

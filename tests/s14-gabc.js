@@ -205,12 +205,14 @@ async function waitPlaybackData(page, timeout = 120000) {
 }
 
 async function setZoom(page, value) {
+  await L.openSettings(page);
   await page.evaluate((v) => {
     const range = document.getElementById('zoom-range');
     range.value = String(v);
     range.dispatchEvent(new Event('input', { bubbles: true }));
     range.dispatchEvent(new Event('change', { bubbles: true }));
   }, value);
+  await L.closeSettings(page);
 }
 
 async function setLayout(page, layout) {
@@ -219,15 +221,17 @@ async function setLayout(page, layout) {
   await L.closeSettings(page);
 }
 
-// Réglage global « Taille du texte », même geste que le zoom (direct sur le
-// curseur, sans ouvrir les réglages : les gestionnaires sont déjà branchés).
+// Réglage global « Taille du texte », même geste que le zoom : curseur dans le
+// panneau ouvert, rendu appliqué une seule fois à sa fermeture.
 async function setTextSize(page, value) {
+  await L.openSettings(page);
   await page.evaluate((v) => {
     const range = document.getElementById('text-size-range');
     range.value = String(v);
     range.dispatchEvent(new Event('input', { bubbles: true }));
     range.dispatchEvent(new Event('change', { bubbles: true }));
   }, value);
+  await L.closeSettings(page);
 }
 
 // Attend que la première syllabe de la vue courante atteigne la hauteur

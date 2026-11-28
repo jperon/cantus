@@ -27,7 +27,7 @@ registerLanguage 'de', 'Deutsch',
   'settings.hideEmptyStaves': 'Leere Notensysteme ausblenden'
   'settings.hideEmptyStavesHint': 'In jedem System außer dem ersten werden Notensysteme ohne Noten ausgeblendet.'
   'settings.readAltChords': 'Akkorde in [alt:] lesen'
-  'settings.readAltChordsHint': 'Ein [alt:], dessen Inhalt ein LilyPond-Akkordname ist (z. B. fis:m7/a), wird als Akkordsymbol angezeigt.'
+  'settings.readAltChordsHint': 'Gilt nur für GABC-Partituren: Ein [alt:], dessen Inhalt ein LilyPond-Akkordname ist (z. B. fis:m7/a), wird als Akkordsymbol angezeigt.'
   'settings.nabcFont': 'Neumen-Schrift'
   'settings.nabcFontAria': 'Neumen-Schrift für die gabc-Quadratnotation'
   'settings.nabcFontHint': 'Zeichnet die Neumen von St. Gallen oder Laon in gabc-Dateien, die solche enthalten.'
