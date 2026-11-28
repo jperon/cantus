@@ -504,10 +504,20 @@ resetTempoToFile = ->
   renderTempoUi()
   applyTempoToPlayback()
 
-# Fermer les réglages : applique en une seule fois les changements de voix
+# Fermer les réglages : applique en une seule fois les changements de voix,
+# de taille et de moteur. Le changement de moteur est le seul à recréer le worker
+# (un seul moteur instancié à la fois) ; il précède l'unique rechargement, qui
+# sert aussi les autres changements en attente.
 closeSettings = ->
   $("settings-overlay").classList.add "hidden"
-  if partsChanged
+  engineRestarted = false
+  settings = loadSettings()
+  wanted = settings.renderEngine
+  if engravingAvailable and wanted? and wanted isnt renderEngine
+    applyRenderEngine wanted
+    window.__musicaStartWorker()
+    engineRestarted = true
+  if partsChanged or engineRestarted
     partsChanged = false
     reloadScore displayedPage() if fileLoaded and currentSources?.length
 
@@ -674,20 +684,20 @@ setupSettings = ->
         if fileLoaded and currentSources?.length
           reloadScore displayedPage()
 
-  # Moteur de rendu : un seul moteur instancié à la fois, donc on recrée le
-  # worker puis on recharge la partition courante (sans reconvertir les
-  # sources, déjà en cache). Le chant grégorien reste sur exsurge.
+  # Moteur de rendu : le bouton actif et le réglage enregistré changent dès le
+  # clic ; le worker n'est recréé et la partition rechargée qu'à la fermeture
+  # du panneau, avec les autres changements en attente (une seule bascule).
+  # Revenir au moteur d'origine avant de fermer ne redémarre rien.
   for btn in document.querySelectorAll ".engine-btn"
     do (btn) ->
       btn.addEventListener "click", ->
         return unless engravingAvailable
-        return if btn.dataset.engine is renderEngine
+        engine = btn.dataset.engine
         settings = loadSettings()
-        settings.renderEngine = btn.dataset.engine
+        return if engine is (settings.renderEngine or renderEngine)
+        settings.renderEngine = engine
         saveSettings settings
-        applyRenderEngine settings.renderEngine
-        window.__musicaStartWorker()
-        reloadScore displayedPage() if fileLoaded and currentSources?.length
+        updateEngineButtons engine
 
   # Overlap select
   $("overlap-select").addEventListener "change", (e) ->
