@@ -546,6 +546,9 @@ openSettings = ->
   # Police des neumes : réglage utile seulement sur une source grégorienne en
   # notation carrée ; masqué ailleurs, comme la liste des voix sans voix.
   $("nabc-font-group")?.classList.toggle "hidden", not estGregorienAffiche()
+  # Accords [alt:] : réglage propre aux gabc, en exsurge comme dans la vue
+  # classique issue de scoretk ; masqué sur toute autre source.
+  $("read-alt-chords-group")?.classList.toggle "hidden", not estGabcAffiche()
   renderPartsList()
   renderTempoUi()
   renderTranspositionUi()
@@ -716,9 +719,12 @@ setupSettings = ->
 
   # Accords dans les [alt:] : le texte gabc réécrit change le rendu, donc
   # rechargement à la fermeture du panneau (comme la transposition visuelle).
+  # Le réglage est sans effet sur une autre source : même un changement
+  # programmatique de la case (panneau masqué) ne doit pas provoquer de rendu.
   altChordsBox = $("read-alt-chords")
   if altChordsBox
     altChordsBox.addEventListener "change", (e) ->
+      return unless estGabcAffiche()
       enabled = e.target.checked
       applyReadAltChords enabled
       settings = loadSettings()

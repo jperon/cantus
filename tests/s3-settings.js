@@ -1783,6 +1783,73 @@ async function runVoiceLayout(browser, url, pageName, results) {
   await ctx.close();
 }
 
+// Option « accords dans [alt:] » : elle ne concerne que les sources gabc,
+// qu'elles soient rendues par exsurge ou converties en MusicXML. Elle est donc
+// masquée sur un MusicXML, et un changement programmatique de la case (alors
+// même que le groupe est masqué) ne doit ni enregistrer le réglage ni rendre.
+async function runAltChordsGroup(browser, url, pageName, results) {
+  const KYRIE = path.join(__dirname, 'fixtures', 'gabc', 'kyrie.gabc');
+  const { page, ctx, errors } = await L.newPage(browser, url, { pageName });
+  try {
+    await importLoaded(page, L.FILES.telemannXml, 60000);
+    await L.openSettings(page);
+    const xml = await page.evaluate(() => {
+      const group = document.getElementById('read-alt-chords-group');
+      return {
+        hidden: group?.classList.contains('hidden'),
+        display: group ? getComputedStyle(group).display : '',
+        hint: group?.querySelector('.settings-hint')?.textContent?.trim() || '',
+      };
+    });
+    L.record(results, '3. Accords [alt:] : groupe masqué sur une partition MusicXML', pageName,
+      xml.hidden && xml.display === 'none' && /GABC/.test(xml.hint) ? 'OK' : 'ÉCHEC',
+      `classe hidden ${xml.hidden}, affichage ${xml.display}, indication « ${xml.hint} »`);
+
+    await L.markSvg(page);
+    await watchRenders(page);
+    await page.evaluate(() => {
+      const box = document.getElementById('read-alt-chords');
+      box.checked = true;
+      box.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await page.waitForTimeout(600);
+    const afterToggle = await page.evaluate(() => ({
+      marker: !!document.querySelector('#page-current .scroll-page svg[data-test-mark="1"]'),
+      renders: window.__testRenderCount,
+      stored: JSON.parse(localStorage.getItem('musica-settings') || '{}').readAltChords,
+    }));
+    await page.evaluate(() => { document.getElementById('read-alt-chords').checked = false; });
+    L.record(results, '3. Accords [alt:] : aucun rendu ni réglage modifié hors gabc', pageName,
+      afterToggle.marker && afterToggle.renders === 0 && afterToggle.stored === undefined ? 'OK' : 'ÉCHEC',
+      `SVG marqué conservé : ${afterToggle.marker}, rendus ${afterToggle.renders}, réglage ${afterToggle.stored}`);
+    await readRenders(page);
+    await L.closeSettings(page);
+
+    await L.importFile(page, KYRIE);
+    await page.waitForSelector('#page-current svg g.chantLine', { timeout: 60000 });
+    await L.waitBackgroundLoaded(page, 60000);
+    await L.openSettings(page);
+    const gabc = await page.evaluate(() => {
+      const group = document.getElementById('read-alt-chords-group');
+      const box = document.getElementById('read-alt-chords');
+      return {
+        hidden: group?.classList.contains('hidden'),
+        display: group ? getComputedStyle(group).display : '',
+        boxVisible: box ? getComputedStyle(box).display !== 'none' : false,
+      };
+    });
+    L.record(results, '3. Accords [alt:] : groupe visible sur une source gabc', pageName,
+      !gabc.hidden && gabc.display !== 'none' && gabc.boxVisible ? 'OK' : 'ÉCHEC',
+      `classe hidden ${gabc.hidden}, affichage ${gabc.display}, case visible ${gabc.boxVisible}`);
+    await L.closeSettings(page);
+    const relevant = L.summarize(errors);
+    L.record(results, '6. Erreurs JS (accords [alt:])', pageName, relevant.length ? 'ÉCHEC' : 'OK', relevant.join(' | '));
+  } catch (e) {
+    L.record(results, '3. Accords [alt:]', pageName, 'ÉCHEC', 'exception du test : ' + e.message);
+  }
+  await ctx.close();
+}
+
 (async () => {
   const { server, url } = await L.startServer();
   const browser = await L.launch();
@@ -1802,6 +1869,7 @@ async function runVoiceLayout(browser, url, pageName, results) {
       await runLanguage(browser, url, pageName, results);
       await runFolderVoices(browser, url, pageName, results);
       await runSettingsSections(browser, url, pageName, results);
+      await runAltChordsGroup(browser, url, pageName, results);
       await runVoiceTouchTargets(browser, url, pageName, results);
       await runVoiceLayout(browser, url, pageName, results);
     }

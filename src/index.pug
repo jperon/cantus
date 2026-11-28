@@ -79,12 +79,12 @@ html(lang="en")
               input#hide-empty-staves(type="checkbox")
               span(data-i18n="settings.hideEmptyStaves") Hide empty staves
           p.settings-hint(data-i18n="settings.hideEmptyStavesHint") In each system except the first, staves with no notes are hidden.
-        .settings-group
+        .settings-group#read-alt-chords-group.hidden
           .settings-row.settings-checks
             label.settings-check
               input#read-alt-chords(type="checkbox")
               span(data-i18n="settings.readAltChords") Read chords in [alt:]
-          p.settings-hint(data-i18n="settings.readAltChordsHint") An [alt:] whose content is a LilyPond chord name (e.g. fis:m7/a) is shown as a chord symbol.
+          p.settings-hint(data-i18n="settings.readAltChordsHint") Applies to GABC scores only: an [alt:] whose content is a LilyPond chord name (e.g. fis:m7/a) is shown as a chord symbol.
         .settings-group#nabc-font-group.hidden
           label.settings-label(for="nabc-font-select" data-i18n="settings.nabcFont") Neume font
           .settings-row

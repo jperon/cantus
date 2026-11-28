@@ -364,6 +364,11 @@ mouvementAffiche = ->
 
 estGregorienAffiche = -> !!mouvementAffiche()?.gregorien
 
+# Source gabc affichée : les mouvements gardent `gabc` aussi bien en notation
+# carrée (exsurge) qu'en vue classique (MusicXML converti par scoretk). C'est
+# le seul format où les accords [alt:] sont lus.
+estGabcAffiche = -> !!mouvementAffiche()?.gabc
+
 # --- Bascule carré / classique ---------------------------------------------
 # La vue classique est le MusicXML converti par scoretk : même découpage, même
 # worker, même transport et même export qu'un MusicXML ordinaire. Le choix est

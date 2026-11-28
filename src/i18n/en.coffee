@@ -29,7 +29,7 @@ registerLanguage 'en', 'English',
   'settings.hideEmptyStaves': 'Hide empty staves'
   'settings.hideEmptyStavesHint': 'In each system except the first, staves with no notes are hidden.'
   'settings.readAltChords': 'Read chords in [alt:]'
-  'settings.readAltChordsHint': 'An [alt:] whose content is a LilyPond chord name (e.g. fis:m7/a) is shown as a chord symbol.'
+  'settings.readAltChordsHint': 'Applies to GABC scores only: an [alt:] whose content is a LilyPond chord name (e.g. fis:m7/a) is shown as a chord symbol.'
   'settings.nabcFont': 'Neume font'
   'settings.nabcFontAria': 'Neume font for GABC square-note notation'
   'settings.nabcFontHint': 'Draws the St. Gall or Laon neumes of GABC files that carry them.'

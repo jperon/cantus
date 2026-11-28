@@ -27,7 +27,7 @@ registerLanguage 'fr', 'Français',
   'settings.hideEmptyStaves': 'Masquer les portées vides'
   'settings.hideEmptyStavesHint': 'Dans chaque système sauf le premier, les portées sans note sont masquées.'
   'settings.readAltChords': 'Lire les accords dans [alt:]'
-  'settings.readAltChordsHint': 'Un [alt:] dont le contenu est un nom d’accord LilyPond (p. ex. fis:m7/a) est affiché comme symbole d’accord.'
+  'settings.readAltChordsHint': 'S’applique aux partitions GABC : un [alt:] dont le contenu est un nom d’accord LilyPond (p. ex. fis:m7/a) est affiché comme symbole d’accord.'
   'settings.nabcFont': 'Police des neumes'
   'settings.nabcFontAria': 'Police des neumes de la notation carrée gabc'
   'settings.nabcFontHint': 'Dessine les neumes de Saint-Gall ou de Laon des fichiers gabc qui en contiennent.'
