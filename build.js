@@ -4,6 +4,7 @@ const pug = require('pug');
 const CoffeeScript = require('coffeescript');
 const esbuild = require('esbuild');
 const { generateScreenshots } = require('./tools/screenshots');
+const { renderVersion } = require('./tools/render-version');
 
 const SRC = path.join(__dirname, 'src');
 const PWA = path.join(__dirname, 'pwa');
@@ -168,6 +169,18 @@ function verovioToolkit() {
     throw new Error('Partitura verovio-toolkit-wasm.js not found; run npm install or update the path.');
   }
   return VEROVIO_TOOLKIT;
+}
+
+// Jeton exposé à la page pour purger les caches de rendu quand le moteur
+// change. Calculé une fois par build à partir du contenu des moteurs, pas de
+// la date, afin qu'un moteur inchangé garde ses pages en cache.
+function buildRenderVersion() {
+  return renderVersion({
+    root: __dirname,
+    scoretkPkg: path.dirname(SCORETK_CLASSIC),
+    verovioFile: VEROVIO_TOOLKIT,
+    engineFiles: SCORETK_ENGRAVE_FILES,
+  });
 }
 
 function readFflate() {
@@ -366,6 +379,7 @@ function compileScripts() {
     storageJs: minify(compileCoffee('storage.coffee')),
     svgCacheJs: minify(compileCoffee('svgCache.coffee')),
     playbackCacheJs: minify(compileCoffee('playbackCache.coffee')),
+    renderVersionJs: minify(compileCoffee('renderVersion.coffee')),
     midiJs: minify(compileCoffee('midi.coffee')),
     formatsJs: minify(compileCoffee('formats.coffee')),
     timelineJs: minify(compileCoffee('timeline.coffee')),
@@ -479,6 +493,8 @@ async function build() {
   prepareDist();
 
   const buildDate = new Date().toISOString();
+  const renderToken = buildRenderVersion();
+  console.log(`  Version de rendu : ${renderToken}`);
 
   // 1. Copy Partitura's Verovio toolkit bundle to dist
   console.log('  Copying Partitura Verovio toolkit...');
@@ -497,7 +513,7 @@ async function build() {
 
   const fflateSetup = readFflate();
   const formats = loadFormats();
-  const { mxlJs, storageJs, svgCacheJs, playbackCacheJs, midiJs, formatsJs, timelineJs, i18nJs, audioJs, playbackJs, workerJs, appJs } = compileScripts();
+  const { mxlJs, storageJs, svgCacheJs, playbackCacheJs, renderVersionJs, midiJs, formatsJs, timelineJs, i18nJs, audioJs, playbackJs, workerJs, appJs } = compileScripts();
 
   // 10. Read CSS
   const css = readCss();
@@ -545,6 +561,7 @@ async function build() {
     storageJs,
     svgCacheJs,
     playbackCacheJs,
+    renderVersionJs,
     midiJs,
     formatsJs,
     timelineJs,
@@ -553,6 +570,7 @@ async function build() {
     playbackJs,
     appJs,
     buildDate,
+    renderVersion: renderToken,
     scoretkAvailable,
     engravingAvailable,
     samplesAvailable,
@@ -584,6 +602,8 @@ async function buildSpa() {
   prepareDist();
 
   const buildDate = new Date().toISOString();
+  const renderToken = buildRenderVersion();
+  console.log(`  Version de rendu : ${renderToken}`);
 
   // 1. Read Verovio toolkit
   console.log('  Reading Verovio toolkit...');
@@ -592,7 +612,7 @@ async function buildSpa() {
   const fflateSetup = readFflate();
   const samples = readSamplesForSpa();
   const formats = loadFormats();
-  const { mxlJs, storageJs, svgCacheJs, playbackCacheJs, midiJs, formatsJs, timelineJs, i18nJs, audioJs, playbackJs, workerJs, appJs } = compileScripts();
+  const { mxlJs, storageJs, svgCacheJs, playbackCacheJs, renderVersionJs, midiJs, formatsJs, timelineJs, i18nJs, audioJs, playbackJs, workerJs, appJs } = compileScripts();
   const scoretkInline = readScoretk();
   const scoretkAvailable = !!scoretkInline;
   const engravingAvailable = !!(scoretkInline && scoretkInline.engraveGlue);
@@ -677,6 +697,7 @@ ${workerJs}
     storageJs,
     svgCacheJs,
     playbackCacheJs,
+    renderVersionJs,
     midiJs,
     formatsJs,
     timelineJs,
@@ -685,6 +706,7 @@ ${workerJs}
     playbackJs,
     appJs,
     buildDate,
+    renderVersion: renderToken,
     scoretkAvailable,
     engravingAvailable,
     scoretkInline,

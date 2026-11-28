@@ -24,16 +24,25 @@ TRIM_EVERY = 10
 cache = null
 putsSinceTrim = 0
 
+# Le jeton de rendu peut changer entre deux déploiements : renderVersion.coffee
+# purge alors ce cache au démarrage. Attendre la fin de cette purge avant toute
+# ouverture évite de resservir une page gravée par l'ancien moteur.
+renderCacheReady = ->
+  api = if typeof window isnt 'undefined' then window.__musicaRenderCache else null
+  return Promise.resolve() unless api?.ready?.then
+  api.ready
+
 # Get or create cache
 getCache = ->
   return Promise.resolve(cache) if cache
-  # Purge unique des caches de rendu d'anciennes versions
-  Promise.all(LEGACY_CACHE_NAMES.map (name) -> caches.delete name).catch ->
-    null
-  .then ->
-    caches.open(CACHE_NAME).then (c) ->
-      cache = c
-      c
+  renderCacheReady().then ->
+    # Purge unique des caches de rendu d'anciennes versions
+    Promise.all(LEGACY_CACHE_NAMES.map (name) -> caches.delete name).catch ->
+      null
+    .then ->
+      caches.open(CACHE_NAME).then (c) ->
+        cache = c
+        c
 
 # Compress string to gzip Blob
 compress = (str) ->
@@ -135,3 +144,4 @@ window.__svgCache =
   clearAll: clearAll
   makeKey: makeKey
   CACHE_NAME: CACHE_NAME
+  LEGACY_CACHE_NAMES: LEGACY_CACHE_NAMES

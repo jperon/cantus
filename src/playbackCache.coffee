@@ -42,11 +42,19 @@ do ->
 
   cache = null
 
+  # Même discipline que svgCache.coffee : ne pas rouvrir le cache avant que
+  # renderVersion.coffee ait fini de purger les données de l'ancien moteur.
+  renderCacheReady = ->
+    api = if typeof window isnt 'undefined' then window.__musicaRenderCache else null
+    return Promise.resolve() unless api?.ready?.then
+    api.ready
+
   getCache = ->
     return Promise.resolve(cache) if cache
-    caches.open(CACHE_NAME).then (c) ->
-      cache = c
-      c
+    renderCacheReady().then ->
+      caches.open(CACHE_NAME).then (c) ->
+        cache = c
+        c
 
   compress = (str) ->
     new Response(new Blob([str]).stream().pipeThrough(new CompressionStream("gzip"))).blob()
