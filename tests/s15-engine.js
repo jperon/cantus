@@ -73,8 +73,10 @@ async function runPage(browser, url, pageName, results) {
   try {
     await L.waitReady(page);
     const initial = await state(page);
+    const expected = process.env.CANTUS_TEST_ENGINE === 'verovio' ? 'verovio'
+      : (initial.available ? 'scoretk' : 'verovio');
     L.record(results, '15. Moteur par défaut et état du réglage', pageName,
-      initial.engine === (initial.available ? 'scoretk' : 'verovio') &&
+      initial.engine === expected &&
       initial.buttons.length === 2 && initial.hintVisible === !initial.available &&
       initial.buttons.every((b) => b.disabled === !initial.available) ? 'OK' : 'ÉCHEC',
       JSON.stringify(initial));
@@ -83,38 +85,61 @@ async function runPage(browser, url, pageName, results) {
       L.record(results, '15. Repli Verovio sans module d’engravement', pageName, 'SAUTÉ',
         'module absent : bascule scoretk indisponible');
     } else {
+      const other = initial.engine === 'verovio' ? 'scoretk' : 'verovio';
       await importLoaded(page);
       const first = await render(page);
-      L.record(results, '15. Rendu scoretk : groupes et identifiants stables', pageName,
-        first.hasSvg && first.scoretkMarks > 0 && first.measureIds.length > 0 &&
-        first.noteIds.length > 0 && first.systems > 0 ? 'OK' : 'ÉCHEC',
+      L.record(results, `15. Rendu ${initial.engine} : groupes et identifiants stables`, pageName,
+        first.hasSvg && first.measureIds.length > 0 && first.noteIds.length > 0 &&
+        first.systems > 0 && (initial.engine === 'scoretk' ? first.scoretkMarks > 0 : first.scoretkMarks === 0) ? 'OK' : 'ÉCHEC',
         JSON.stringify(first));
-      const probe = await page.evaluate(() => window.__musicaPlaybackProbe());
-      L.record(results, '15. scoretk : marqueurs et ids de note de la timeline', pageName,
-        probe.syncMarksCount > 0 && probe.marks.every((m) => /^p\d+-m\d+$/.test(String(m.id))) ? 'OK' : 'ÉCHEC',
-        `${probe.syncMarksCount} marqueur(s), premier ${JSON.stringify(probe.firstMarks?.[0] || null)}`);
+      if (initial.engine === 'scoretk') {
+        const probe = await page.evaluate(() => window.__musicaPlaybackProbe());
+        L.record(results, '15. scoretk : marqueurs et ids de note de la timeline', pageName,
+          probe.syncMarksCount > 0 && probe.marks.every((m) => /^p\d+-m\d+$/.test(String(m.id))) ? 'OK' : 'ÉCHEC',
+          `${probe.syncMarksCount} marqueur(s), premier ${JSON.stringify(probe.firstMarks?.[0] || null)}`);
+        // Surlignage fin : la classe est posée sur le <g class="note"> portant
+        // l'id de la timeline, pendant la lecture.
+        await L.openSettings(page);
+        await page.check('#highlight-measure');
+        await L.closeSettings(page);
+        await page.click('#transport-play');
+        let notePlaying = null;
+        try {
+          await page.waitForSelector('#page-current g.note.note-playing, #page-current g.rest.note-playing',
+            { timeout: 15000 });
+          notePlaying = await page.evaluate(() =>
+            document.querySelector('#page-current g.note.note-playing, #page-current g.rest.note-playing')?.id);
+        } catch (e) { /* la sonde ci-dessous journalise l'absence */ }
+        await page.click('#transport-play');
+        L.record(results, '15. scoretk : classe sur la note jouée', pageName,
+          notePlaying ? 'OK' : 'ÉCHEC', `id ${notePlaying || '(aucun)'}`);
+      }
 
-      await switchTo(page, 'verovio');
-      const verovio = await render(page);
+      await switchTo(page, other);
+      const switched = await render(page);
       const saved = await state(page);
-      L.record(results, '15. Bascule vers Verovio : re-rendu et persistance', pageName,
-        verovio.hasSvg && verovio.scoretkMarks === 0 && verovio.systems > 0 &&
-        saved.engine === 'verovio' && saved.stored === 'verovio' &&
-        saved.buttons.find((b) => b.engine === 'verovio')?.active ? 'OK' : 'ÉCHEC',
-        `rendu ${JSON.stringify(verovio)}, réglage ${JSON.stringify(saved)}`);
+      L.record(results, `15. Bascule vers ${other} : re-rendu et persistance`, pageName,
+        switched.hasSvg && switched.systems > 0 &&
+        (other === 'scoretk' ? switched.scoretkMarks > 0 : switched.scoretkMarks === 0) &&
+        saved.engine === other && saved.stored === other &&
+        saved.buttons.find((b) => b.engine === other)?.active ? 'OK' : 'ÉCHEC',
+        `rendu ${JSON.stringify(switched)}, réglage ${JSON.stringify(saved)}`);
 
       await page.reload({ waitUntil: 'domcontentloaded' });
       const afterReload = await state(page);
+      // Sous CANTUS_TEST_ENGINE=verovio, l'init script du harnais réécrit le
+      // réglage à chaque chargement : le moteur forcé reprend la main.
+      const persisted = process.env.CANTUS_TEST_ENGINE === 'verovio' ? 'verovio' : other;
       L.record(results, '15. Réglage conservé après rechargement', pageName,
-        afterReload.engine === 'verovio' && afterReload.stored === 'verovio' ? 'OK' : 'ÉCHEC',
+        afterReload.engine === persisted && afterReload.stored === persisted ? 'OK' : 'ÉCHEC',
         JSON.stringify(afterReload));
 
       await importLoaded(page);
-      await switchTo(page, 'scoretk');
+      await switchTo(page, initial.engine);
       const back = await render(page);
-      L.record(results, '15. Retour à scoretk : re-rendu de la partition courante', pageName,
-        back.hasSvg && back.scoretkMarks > 0 ? 'OK' : 'ÉCHEC',
-        `avant ${verovio.pages}, après ${back.pages}, rendu ${JSON.stringify(back)}`);
+      L.record(results, `15. Retour à ${initial.engine} : re-rendu de la partition courante`, pageName,
+        back.hasSvg && (initial.engine === 'scoretk' ? back.scoretkMarks > 0 : back.scoretkMarks === 0) ? 'OK' : 'ÉCHEC',
+        `avant ${switched.pages}, après ${back.pages}, rendu ${JSON.stringify(back)}`);
     }
 
     const relevant = L.summarize(errors);

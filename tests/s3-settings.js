@@ -670,23 +670,35 @@ async function pageSignature(page) {
 
 const signatureKey = (list) => list.map((p) => `${p.page}:${p.staves}:${p.median}:${p.systems}`).join(',');
 
+// Le cache est séparé par moteur : Verovio a un suffixe |everovio. Les
+// assertions ci-dessous portent sur la variante de voix seule.
+async function engineVariantSuffix(page) {
+  return page.evaluate(() => window.__musicaRenderEngineState?.().engine === 'verovio' ? '|everovio' : '');
+}
+
 // Variantes de voix présentes dans le cache SVG persistant.
 async function svgVariants(page) {
-  return page.evaluate(async () => {
+  const suffix = await engineVariantSuffix(page);
+  return page.evaluate(async (s) => {
     const urls = await window.__svgCache.keys();
-    return [...new Set(urls.map((u) => decodeURIComponent(u.split('/').slice(-1)[0])))];
-  });
+    const variants = urls.map((u) => decodeURIComponent(u.split('/').slice(-1)[0]));
+    return [...new Set(variants.map((v) => (s ? v.replace(s, '') : v)))];
+  }, suffix);
 }
 
 // Attend qu'une page de cette variante soit en cache : le rechargement est
 // asynchrone et sa durée varie avec la charge de la machine.
 async function waitVariantCached(page, variant, timeout = 180000) {
+  const suffix = await engineVariantSuffix(page);
   const t0 = Date.now();
   while (Date.now() - t0 < timeout) {
-    const ok = await page.evaluate(async (v) => {
+    const ok = await page.evaluate(async ({v, s}) => {
       const urls = await window.__svgCache.keys();
-      return urls.some((u) => decodeURIComponent(u.split('/').slice(-1)[0]) === v);
-    }, variant);
+      return urls.some((u) => {
+        const key = decodeURIComponent(u.split('/').slice(-1)[0]);
+        return (s ? key.replace(s, '') : key) === v;
+      });
+    }, {v: variant, s: suffix});
     if (ok) return true;
     await page.waitForTimeout(500);
   }
