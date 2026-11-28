@@ -150,6 +150,9 @@ isShareRequest = (url) ->
 # « files », même forme d'entrée {id, name, files:[{name, data}], addedAt}. Le
 # service worker n'a pas accès aux globals de la page, on écrit donc ici la
 # même structure afin que storage.getFile la relise sans adaptation.
+# `shareToken` marque une entrée temporaire : la page la supprime dès qu'elle
+# a consommé le jeton, puis l'import habituel déduplique la vraie partition
+# (storage.saveEntry). La migration des doublons ignore ces entrées.
 SHARE_DB_NAME = 'musica'
 SHARE_DB_VERSION = 1
 
@@ -170,7 +173,7 @@ writeShareEntry = (name, files) ->
       d = req.result
       id = generateShareId()
       tx = d.transaction 'files', 'readwrite'
-      tx.objectStore('files').put { id, name, files, addedAt: Date.now() }
+      tx.objectStore('files').put { id, name, files, addedAt: Date.now(), shareToken: true }
       tx.oncomplete = ->
         d.close()
         resolve id
