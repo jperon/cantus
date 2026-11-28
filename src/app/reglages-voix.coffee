@@ -15,7 +15,7 @@ getMovementForPage = (globalPage) ->
   null
 
 # Settings defaults
-defaultSettings = { zoom: 40, theme: "white", tapSize: 30, scrollUnit: "page", overlap: 0, layout: "auto", masterVolume: 80, followPlayback: true, hideEmptyStaves: false, readAltChords: false, highlightMeasure: false, expandRepeats: true, pianoOnly: false, textSize: 100, nabcFont: "gregall" }
+defaultSettings = { zoom: 40, theme: "white", tapSize: 30, scrollUnit: "page", overlap: 0, layout: "auto", renderEngine: "scoretk", masterVolume: 80, followPlayback: true, hideEmptyStaves: false, readAltChords: false, highlightMeasure: false, expandRepeats: true, pianoOnly: false, textSize: 100, nabcFont: "gregall" }
 
 # Bornes et pas du réglage « Taille du texte » : pourcentage de la taille de
 # base du texte chanté, indépendant du zoom.
@@ -120,6 +120,18 @@ applyLayoutSetting = (layout) ->
   for btn in document.querySelectorAll ".layout-btn"
     btn.classList.toggle "active", btn.dataset.layout is layoutPreference
 
+# Moteur de rendu des scores non grégoriens. Sans module d'engravement dans ce
+# build, le réglage est forcé à Verovio et désactivé dans l'interface ; le
+# chant grégorien (exsurge) n'est pas concerné.
+applyRenderEngine = (engine) ->
+  renderEngine = if engravingAvailable and engine is "verovio" then "verovio" else "scoretk"
+  renderEngine = "verovio" unless engravingAvailable
+  window.__musicaRenderEngine = renderEngine
+  for btn in document.querySelectorAll ".engine-btn"
+    btn.classList.toggle "active", btn.dataset.engine is renderEngine
+    btn.disabled = not engravingAvailable
+  $("engine-hint")?.classList.toggle "hidden", engravingAvailable
+
 applyFollowPlayback = (enabled) ->
   followPlaybackEnabled = enabled isnt false
   box = $("follow-playback")
@@ -182,6 +194,7 @@ applyAllSettings = ->
   applyNabcFont settings.nabcFont
   applyScrollSettings settings.scrollUnit or "page", settings.overlap or 0
   applyLayoutSetting settings.layout
+  applyRenderEngine settings.renderEngine
   applyMasterVolume settings.masterVolume
   applyFollowPlayback settings.followPlayback
   applyHideEmptyStaves settings.hideEmptyStaves
@@ -341,6 +354,9 @@ partsVariant = ->
   # Accords lus dans les [alt:] : le texte gabc est réécrit avant rendu, donc
   # la page diffère de celle du texte brut.
   variant = "#{variant}|a" if readAltChords
+  # Deux moteurs produisent des SVG et une pagination différents : les caches
+  # persistent (SVG et lecture) ne doivent jamais être partagés.
+  variant = "#{variant}|e#{renderEngine}"
   return variant if visualTranspose is 0
   "#{variant}|t#{visualTranspose}"
 

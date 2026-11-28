@@ -851,6 +851,12 @@ body.theme-dark .note-highlight {
   fill: rgba(255, 255, 255, 0.2);
 }
 
+/* scoretk : classe posée sur le <g class="note"> ou <g class="rest"> joué. */
+svg g.note.note-playing > *, svg g.rest.note-playing > * {
+  fill: currentColor;
+  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.5));
+}
+
 #storage-info {
   flex: 0 1 auto;
   font-size: 14px;

@@ -497,6 +497,9 @@ loadMovementAndWait = (movementId, xmlString, pageWidth, pageHeight, sourceId = 
       measureEnd: measureEnd
       scrollMode: mode
       hideEmptyStaves: hideEmptyStaves
+      # Avec scoretk, les tailles de voix sont passées en `partSizes` au
+      # moteur : le XML n'est pas réécrit (voir decoupage-xml.coffee).
+      partSizes: partSizes
       # Jeton du chargement : les pages d'un rendu remplacé (mise en page
       # différente) seront ignorées même si elles arrivent après le nouveau.
       loadToken: loadToken

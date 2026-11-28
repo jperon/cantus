@@ -369,6 +369,39 @@ clearMeasureHighlight = ->
   measureHighlightRect = null
   # Notation carrée : même réglage, surlignage de la note jouée.
   clearNoteHighlight() if typeof clearNoteHighlight is "function"
+  clearScoretkNoteHighlight()
+
+# scoretk : la timeline fournit les ids de note du SVG (`g.note`/`g.rest`) ;
+# on ajoute une classe sur la note courante en plus du rectangle de mesure.
+scoretkNoteElement = null
+scoretkNoteHighlightKey = null
+
+clearScoretkNoteHighlight = ->
+  scoretkNoteElement?.classList.remove "note-playing"
+  scoretkNoteElement = null
+  scoretkNoteHighlightKey = null
+
+updateScoretkNoteHighlight = ->
+  marks = playback.noteMarks
+  unless highlightMeasureEnabled and renderEngine is "scoretk" and
+      Array.isArray(marks) and marks.length
+    clearScoretkNoteHighlight()
+    return
+  api = window.__musicaPlayback
+  mark = if api?.markAt? then api.markAt marks, followPosition() else null
+  unless mark?.id?
+    clearScoretkNoteHighlight()
+    return
+  key = String mark.id
+  return if key is scoretkNoteHighlightKey and scoretkNoteElement?.isConnected
+  element = document.getElementById key
+  unless element?.classList?.contains?("note") or element?.classList?.contains?("rest")
+    clearScoretkNoteHighlight()
+    return
+  clearScoretkNoteHighlight()
+  element.classList.add "note-playing"
+  scoretkNoteElement = element
+  scoretkNoteHighlightKey = key
 
 updateMeasureHighlight = ->
   # Notation carrée : la note (et non une mesure Verovio) est surlignée.
@@ -453,6 +486,7 @@ playbackFrame = ->
   renderTransport()
   followPlaybackFrame()
   updateMeasureHighlight()
+  updateScoretkNoteHighlight()
   playback.rafId = requestAnimationFrame playbackFrame
 
 startPlaybackFrame = ->

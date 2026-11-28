@@ -7,7 +7,21 @@ TEMPO_MAX_BPM = window.__musicaTimeline.TEMPO_MAX_BPM
 DEFAULT_PLAYBACK_TEMPO_BPM = window.__musicaTimeline.DEFAULT_PLAYBACK_TEMPO_BPM
 DEFAULT_FILE_TEMPO_BPM = window.__musicaTimeline.DEFAULT_FILE_TEMPO_BPM
 storage = window.__musicaStorage
-worker = window.__musicaWorker
+# Moteur de rendu des partitions non grégoriennes. Le défaut est scoretk ; on
+# retombe sur Verovio si le module d'engravement n'est pas dans ce build. La
+# préférence est lue tôt : le worker doit être créé avec le bon moteur.
+engravingAvailable = window.__musicaScoretkEngraveAvailable is true
+renderEngine = "scoretk"
+try
+  savedEngine = JSON.parse(localStorage.getItem("musica-settings") ? "{}")?.renderEngine
+  renderEngine = savedEngine if savedEngine is "verovio" or savedEngine is "scoretk"
+catch
+  null
+renderEngine = "verovio" if renderEngine is "scoretk" and not engravingAvailable
+window.__musicaRenderEngine = renderEngine
+# Le worker est (re)créé par build.js (window.__musicaStartWorker) au démarrage
+# et à chaque changement de moteur ; cette variable suit le worker courant.
+worker = null
 svgStore = window.__svgCache  # Persistent cache with compression
 playbackStore = window.__playbackCache  # Données de lecture persistantes
 scrollPos = 0
@@ -214,8 +228,9 @@ applyMovementLoaded = (movementId, mvPages, pushed, detectedMode) ->
   # asynchrone, le premier affichage n'est pas retardé.
   preloadPlayback()
 
-# Worker message handler
-worker.onmessage = (e) ->
+# Worker message handler. Attaché à chaque worker (redémarrage lors d'un
+# changement de moteur, voir window.__musicaAttachWorker plus bas).
+handleWorkerMessage = (e) ->
   {type} = e.data
   # Réponse d'un chargement remplacé (rechargement, condensation, masquage) :
   # sa pagination ne vaut plus rien, même si elle arrive après le nouveau
@@ -334,5 +349,18 @@ worker.onmessage = (e) ->
       if pending
         pendingPlayback.delete key
         pending.reject new Error message
+
+# Appelé par le script de démarrage du worker (build.js) à chaque création.
+window.__musicaAttachWorker = (newWorker) ->
+  worker = newWorker
+  worker.onmessage = handleWorkerMessage
+
+# Sonde de test / diagnostic : moteur actif et module disponible.
+window.__musicaRenderEngineState = ->
+  {
+    engine: renderEngine
+    available: engravingAvailable
+    worker: !!worker
+  }
 
 # Calculate global page from movementId and localPage

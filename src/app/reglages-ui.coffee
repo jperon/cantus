@@ -673,6 +673,21 @@ setupSettings = ->
         if fileLoaded and currentSources?.length
           reloadScore displayedPage()
 
+  # Moteur de rendu : un seul moteur instancié à la fois, donc on recrée le
+  # worker puis on recharge la partition courante (sans reconvertir les
+  # sources, déjà en cache). Le chant grégorien reste sur exsurge.
+  for btn in document.querySelectorAll ".engine-btn"
+    do (btn) ->
+      btn.addEventListener "click", ->
+        return unless engravingAvailable
+        return if btn.dataset.engine is renderEngine
+        settings = loadSettings()
+        settings.renderEngine = btn.dataset.engine
+        saveSettings settings
+        applyRenderEngine settings.renderEngine
+        window.__musicaStartWorker()
+        reloadScore displayedPage() if fileLoaded and currentSources?.length
+
   # Overlap select
   $("overlap-select").addEventListener "change", (e) ->
     settings = loadSettings()

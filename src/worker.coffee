@@ -107,7 +107,7 @@ loadVerovio = (url) ->
 initVerovio = (resolve, reject) ->
   mod = verovio.module
 
-  verovioReady = new Promise (resolveInit) ->
+  runtimeReady = new Promise (resolveInit) ->
     if mod.calledRun
       resolveInit()
     else
@@ -116,7 +116,7 @@ initVerovio = (resolve, reject) ->
         prevCallback?()
         resolveInit()
 
-  verovioReady.then ->
+  runtimeReady.then ->
     tk = new verovio.toolkit()
     verovioReadyResolve tk
     resolve()
@@ -289,7 +289,10 @@ ensureEngine = ->
 # mais on lui passe des nombres (pas de chaîne vide) et les tailles de voix
 # directement en partSizes plutôt que de réécrire le <staff-size> du XML.
 renderOptions = (base, xml) ->
-  return base unless renderEngine is "scoretk"
+  unless renderEngine is "scoretk"
+    options = {}
+    options[key] = value for own key, value of base when key isnt "partSizes"
+    return options
   {parts} = readPartInfo xml
   partSizes = {}
   for part, index in parts
@@ -1111,6 +1114,16 @@ handleMessage = (e) ->
 
       when "scoretkInline"
         scoretkInline = e.data
+        # En SPA, Verovio n'est pas initialisé quand scoretk est le moteur :
+        # c'est ce message qui déclenche la préparation du moteur.
+        if renderEngine is "scoretk"
+          ensureEngine()
+            .then notifyReady
+            .catch (err) ->
+              self.postMessage {
+                type: "error"
+                message: "Failed to load scoretk: #{err.message or String(err)}"
+              }
 
       when "registerSource"
         registerSource e.data.sourceId, e.data.xml
@@ -1248,6 +1261,7 @@ handleMessage = (e) ->
             }
 
   catch err
+    console.error "Worker error (#{type}): #{err.stack or err.message or err}"
     self.postMessage {
       type: "error"
       message: err.message or String(err)

@@ -56,5 +56,6 @@ document.addEventListener "DOMContentLoaded", ->
         prefetch()
         # Native scrolling also changes the memorised page
         savePositionDebounced()
-  # Worker will send "ready" when initialized
-  worker.postMessage {type: "init"}
+  # Crée le worker avec le moteur choisi dans les réglages ; il annonce
+  # "ready" une fois ce moteur initialisé.
+  window.__musicaStartWorker()

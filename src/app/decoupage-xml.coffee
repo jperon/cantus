@@ -242,7 +242,9 @@ applyPartsSettings = (doc) ->
   if parts.length > 0 and parts.every((part) -> hiddenParts.has labels[part.getAttribute "id"])
     hidden = new Set()
   removeHiddenParts doc, hidden, labels
-  applyPartSizes doc, labels
+  # scoretk applique les tailles via l'option `partSizes` de engrave(), sans
+  # modifier le XML ; Verovio lit les <staff-size> que l'on réécrit ici.
+  applyPartSizes doc, labels unless renderEngine is "scoretk"
   doc
 
 # Extract a single movement by index (lazy extraction)
