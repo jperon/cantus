@@ -1,0 +1,153 @@
+// Scénario 16 — indicateur et saut en mesures (numérotation globale ou par
+// mouvement). Fixture à trois mouvements de deux mesures chacun : les deux
+// modes et les deux sens (page -> mesure, mesure -> page) sont vérifiables.
+const path = require('path');
+const fs = require('fs');
+const L = require('./lib');
+
+const XML = path.join(__dirname, 'fixtures', 'movements.xml');
+const PAGES = ['index.html', 'spa.html'];
+
+async function state(page) {
+  return page.evaluate(() => {
+    const el = document.getElementById('page-number');
+    const movements = (window.movements || []).map((m) => ({
+      pageCount: m.pageCount || 0,
+      measures: Array.isArray(m.pageByWrittenIndex) ? m.pageByWrittenIndex.length : null,
+    }));
+    const mode = (() => {
+      try {
+        return JSON.parse(localStorage.getItem('musica-settings') || '{}').measureNumbering || 'global';
+      } catch {
+        return null;
+      }
+    })();
+    const page = window.displayedPage();
+    const descriptor = window.__musicaMesures.locateMeasure(window.movements, page, mode);
+    return {
+      text: el?.textContent || '',
+      page: Number(el?.dataset.page),
+      pageCount: Number(el?.dataset.pageCount),
+      measure: Number(el?.dataset.measure),
+      measureTotal: Number(el?.dataset.measureCount),
+      movementIndex: window.getCurrentMovementIndex(),
+      mode,
+      descriptor,
+      movements,
+    };
+  });
+}
+
+async function boxState(page) {
+  return page.evaluate(() => ({
+    title: document.getElementById('page-jump-title')?.textContent,
+    value: document.getElementById('page-jump-input')?.value,
+    max: document.getElementById('page-jump-input')?.max,
+    total: document.getElementById('page-jump-total')?.textContent,
+    modeButtons: document.querySelectorAll('.measure-mode-btn').length,
+    movementHidden: document.getElementById('page-jump-movement-row')?.classList.contains('hidden'),
+    options: document.querySelectorAll('#page-jump-movement option').length,
+    selected: document.getElementById('page-jump-movement')?.value,
+    movementActive: document.querySelector('.measure-mode-btn[data-mode="movement"]')?.classList.contains('active'),
+    globalActive: document.querySelector('.measure-mode-btn[data-mode="global"]')?.classList.contains('active'),
+  }));
+}
+
+async function confirmJump(page) {
+  await page.click('#page-jump-confirm');
+  await page.waitForFunction(() => document.getElementById('page-jump').classList.contains('hidden'),
+    null, { timeout: 10000 });
+  await page.waitForTimeout(400);
+}
+
+async function run(browser, url, pageName, results) {
+  const { page, ctx, errors } = await L.newPage(browser, url, { pageName });
+  try {
+    await L.waitReady(page);
+    await L.importFile(page, XML);
+    await L.waitFirstSvg(page, 60000);
+    await L.waitBackgroundLoaded(page, 60000);
+    await page.waitForTimeout(300);
+
+    const first = await state(page);
+    const maps = first.movements.map((m) => m.measures);
+    L.record(results, '16. Indicateur : numéro de mesure global, pas page', pageName,
+      maps.length === 3 && maps.every((n) => n === 2) &&
+        first.mode === 'global' && first.text === '1/6' &&
+        first.measure === 1 && first.measureTotal === 6 ? 'OK' : 'ÉCHEC',
+      `texte « ${first.text} », pages ${first.page}/${first.pageCount}, cartes ${JSON.stringify(maps)}`);
+
+    await page.click('#page-number');
+    const box = await boxState(page);
+    L.record(results, '16. Boîte « Aller à la mesure » : champ, total, réglage', pageName,
+      box.title === 'Aller à la mesure' && box.value === '1' && box.max === '6' &&
+        box.modeButtons === 2 && box.globalActive && box.movementHidden ? 'OK' : 'ÉCHEC',
+      JSON.stringify(box));
+
+    // Mode par mouvement : deux indications, choix du mouvement, réglage
+    // mémorisé dans musica-settings.
+    await page.click('.measure-mode-btn[data-mode="movement"]');
+    const movementMode = await state(page);
+    const modeBox = await boxState(page);
+    L.record(results, '16. Mode par mouvement : mémorisé et deux indications', pageName,
+      movementMode.mode === 'movement' && movementMode.text === 'Mvt 1/3 · 1/2' &&
+        movementMode.descriptor.measure === 1 && movementMode.descriptor.total === 2 &&
+        modeBox.movementHidden === false && modeBox.options === 3 &&
+        modeBox.selected === '0' && modeBox.movementActive ? 'OK' : 'ÉCHEC',
+      `texte « ${movementMode.text} », ${JSON.stringify(modeBox)}`);
+
+    // Mesure 2 du mouvement 2 : elle partage sa page avec la mesure 1, donc
+    // l'indicateur affiche la première mesure de la page (1/2), conformément à
+    // la règle « première mesure dont la page est la page affichée ».
+    await page.selectOption('#page-jump-movement', '1');
+    await page.fill('#page-jump-input', '2');
+    await confirmJump(page);
+    const localJump = await state(page);
+    L.record(results, '16. Saut par mouvement : mouvement 2, page de la mesure 2', pageName,
+      localJump.mode === 'movement' && localJump.page === 2 && localJump.movementIndex === 1 &&
+        localJump.measure === 1 && localJump.text === 'Mvt 2/3 · 1/2' ? 'OK' : 'ÉCHEC',
+      JSON.stringify({ page: localJump.page, movementIndex: localJump.movementIndex,
+        measure: localJump.measure, text: localJump.text }));
+
+    // Retour en global : la mesure 5 est la première du mouvement 3.
+    await page.click('#page-number');
+    await page.click('.measure-mode-btn[data-mode="global"]');
+    const globalAgain = await state(page);
+    await page.fill('#page-jump-input', '5');
+    await confirmJump(page);
+    const globalJump = await state(page);
+    L.record(results, '16. Saut global : mesure 5 -> mouvement 3, mesure 1', pageName,
+      globalAgain.mode === 'global' && globalAgain.text === '3/6' &&
+        globalJump.page === 3 && globalJump.movementIndex === 2 &&
+        globalJump.measure === 5 && globalJump.text === '5/6' ? 'OK' : 'ÉCHEC',
+      `avant « ${globalAgain.text} », après page ${globalJump.page}, ` +
+      `mouvement ${globalJump.movementIndex}, texte « ${globalJump.text} »`);
+
+    const relevant = L.summarize(errors);
+    L.record(results, '6. Erreurs JS (mesures)', pageName,
+      relevant.length ? 'ÉCHEC' : 'OK', relevant.join(' | '));
+  } catch (e) {
+    L.record(results, '16. Indicateur en mesures', pageName, 'ÉCHEC',
+      'exception du test : ' + e.message);
+  }
+  await ctx.close();
+}
+
+(async () => {
+  const results = [];
+  if (!fs.existsSync(XML)) {
+    L.record(results, '16. Indicateur en mesures', '-', 'SAUTÉ', `fixture absente : ${XML}`);
+  } else {
+    const { server, url } = await L.startServer();
+    const browser = await L.launch();
+    try {
+      for (const pageName of PAGES) await run(browser, url, pageName, results);
+    } catch (e) {
+      console.log('ERREUR GÉNÉRALE', e.stack);
+    }
+    console.log('\n=== RÉSUMÉ S16 ===');
+    console.log(JSON.stringify(results, null, 1));
+    await browser.close();
+    server.close();
+  }
+})();

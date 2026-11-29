@@ -71,8 +71,8 @@ async function walk(page) {
   const start = async () => {
     await L.gotoPage(page, 1);
     await page.waitForFunction(() => {
-      const match = /^1\s*\//.exec(document.getElementById('page-number')?.textContent || '');
-      return !!match && !!document.querySelector('#page-current .scroll-page[data-page="1"] svg');
+      const onFirst = window.displayedPage() === 1;
+      return onFirst && !!document.querySelector('#page-current .scroll-page[data-page="1"] svg');
     }, null, { timeout: 30000, polling: 100 });
     await page.waitForTimeout(200);
   };
@@ -151,12 +151,11 @@ async function runPage(browser, url, pageName, results) {
     const highlightAt = async () => page.evaluate(() => {
       const rect = document.querySelector('#page-current .measure-highlight');
       const pageDiv = rect?.closest('.scroll-page');
-      const m = (document.getElementById('page-number')?.textContent || '').match(/(\d+)\s*\//);
       return {
         key: window.__musicaMeasureHighlightState().key,
         current: window.__musicaPlaybackCurrentMark().id,
         rectPage: pageDiv ? parseInt(pageDiv.dataset.page, 10) : null,
-        displayed: m ? parseInt(m[1], 10) : null,
+        displayed: window.displayedPage(),
       };
     });
     const hStart = await highlightAt();
@@ -167,10 +166,8 @@ async function runPage(browser, url, pageName, results) {
     });
     let moved = true;
     try {
-      await page.waitForFunction((prev) => {
-        const m = (document.getElementById('page-number')?.textContent || '').match(/(\d+)\s*\//);
-        return !!m && parseInt(m[1], 10) !== prev;
-      }, hStart.displayed, { timeout: 30000, polling: 100 });
+      await page.waitForFunction((prev) => window.displayedPage() !== prev,
+        hStart.displayed, { timeout: 30000, polling: 100 });
     } catch {
       moved = false;
     }
@@ -207,8 +204,8 @@ async function runPage(browser, url, pageName, results) {
     // précédent a laissé la vue sur la dernière page.
     await L.gotoPage(page, 1);
     await page.waitForFunction(() => {
-      const match = /^1\s*\//.exec(document.getElementById('page-number')?.textContent || '');
-      return !!match && !!document.querySelector('#page-current .scroll-page[data-page="1"] svg');
+      const onFirst = window.displayedPage() === 1;
+      return onFirst && !!document.querySelector('#page-current .scroll-page[data-page="1"] svg');
     }, null, { timeout: 30000, polling: 100 });
     await L.markSvg(page);
     await L.openSettings(page);
@@ -281,8 +278,8 @@ async function runPage(browser, url, pageName, results) {
     await waitRendered(page);
     await L.gotoPage(page, 1);
     await page.waitForFunction(() => {
-      const match = /^1\s*\//.exec(document.getElementById('page-number')?.textContent || '');
-      return !!match && !!document.querySelector('#page-current .scroll-page[data-page="1"] svg');
+      const onFirst = window.displayedPage() === 1;
+      return onFirst && !!document.querySelector('#page-current .scroll-page[data-page="1"] svg');
     }, null, { timeout: 30000, polling: 100 });
     const sessionMode = await mode(page);
     const sessionSystems = (await rendered(page)).find((entry) => entry.page === 1)?.systems ?? 0;

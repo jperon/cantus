@@ -175,12 +175,18 @@ async function waitFirstSvg(page, timeout = 120000) {
 
 async function pageInfo(page) {
   return page.evaluate(() => {
-    const txt = document.getElementById('page-number')?.textContent || '';
-    const m = txt.match(/(\d+)\s*\/\s*(\d+)/);
+    const el = document.getElementById('page-number');
+    const dsPage = Number(el?.dataset.page);
+    const dsTotal = Number(el?.dataset.pageCount);
+    const dsMeasure = Number(el?.dataset.measure);
+    const dsMeasureTotal = Number(el?.dataset.measureCount);
     const slot = document.getElementById('page-current');
     return {
-      page: m ? parseInt(m[1], 10) : null,
-      total: m ? parseInt(m[2], 10) : null,
+      page: Number.isFinite(dsPage) ? dsPage : null,
+      total: Number.isFinite(dsTotal) ? dsTotal : null,
+      measure: Number.isFinite(dsMeasure) ? dsMeasure : null,
+      measureTotal: Number.isFinite(dsMeasureTotal) ? dsMeasureTotal : null,
+      indicator: el?.textContent || '',
       scrollTop: Math.round(slot.scrollTop),
       scrollHeight: slot.scrollHeight,
       clientHeight: slot.clientHeight,
@@ -197,17 +203,15 @@ async function pageInfo(page) {
 
 async function waitPage(page, expected, timeout = 60000) {
   await page.waitForFunction((p) => {
-    const txt = document.getElementById('page-number')?.textContent || '';
-    const m = txt.match(/(\d+)\s*\/\s*\d+/);
-    return m && parseInt(m[1], 10) === p;
+    const el = document.getElementById('page-number');
+    return Number(el?.dataset.page) === p;
   }, expected, { timeout, polling: 200 });
 }
 
 async function waitTotalAtLeast(page, n, timeout = 300000) {
   await page.waitForFunction((minimum) => {
-    const txt = document.getElementById('page-number')?.textContent || '';
-    const m = txt.match(/\d+\s*\/\s*(\d+)/);
-    return m && parseInt(m[1], 10) >= minimum;
+    const el = document.getElementById('page-number');
+    return Number(el?.dataset.pageCount) >= minimum;
   }, n, { timeout, polling: 300 });
 }
 
@@ -326,11 +330,10 @@ async function scrollState(page) {
       top: Math.round(d.getBoundingClientRect().top - base),
       hasSvg: !!d.querySelector('svg'),
     }));
-    const txt = document.getElementById('page-number')?.textContent || '';
-    const m = txt.match(/(\d+)\s*\/\s*(\d+)/);
+    const el = document.getElementById('page-number');
     return {
-      page: m ? parseInt(m[1], 10) : null,
-      total: m ? parseInt(m[2], 10) : null,
+      page: Number.isFinite(Number(el?.dataset.page)) ? Number(el.dataset.page) : null,
+      total: Number.isFinite(Number(el?.dataset.pageCount)) ? Number(el.dataset.pageCount) : null,
       top: Math.round(slot.scrollTop),
       clientHeight: slot.clientHeight,
       scrollHeight: slot.scrollHeight,
@@ -357,10 +360,21 @@ async function tap(page, side) {
   await page.mouse.click(x, 450);
 }
 
-// Saut de page par le sélecteur « 1/12 » : champ numérique, curseur, Valider.
+// Saut de page par la fonction de navigation (le sélecteur de la barre saisit
+// désormais des mesures). Les scénarios qui vérifient la boîte elle-même
+// passent par #page-number.
 async function gotoPage(page, number) {
+  await page.evaluate((n) => window.goToPage(n), number);
+  await page.waitForTimeout(300);
+}
+
+// Saut de mesure par la boîte « Aller à la mesure ».
+async function gotoMeasure(page, number, movementIndex = null) {
   await page.click('#page-number');
   await page.waitForSelector('#page-jump:not(.hidden)', { timeout: 10000 });
+  if (movementIndex !== null) {
+    await page.selectOption('#page-jump-movement', String(movementIndex));
+  }
   await page.fill('#page-jump-input', String(number));
   await page.click('#page-jump-confirm');
   await page.waitForFunction(() => document.getElementById('page-jump').classList.contains('hidden'),
@@ -379,9 +393,8 @@ async function pageStep(page, dir) {
 // Attend que la page affichée change (utile pour la navigation)
 async function waitPageChange(page, from, timeout = 30000) {
   await page.waitForFunction((prev) => {
-    const txt = document.getElementById('page-number')?.textContent || '';
-    const m = txt.match(/(\d+)\s*\/\s*\d+/);
-    return m && parseInt(m[1], 10) !== prev;
+    const el = document.getElementById('page-number');
+    return Number(el?.dataset.page) !== prev;
   }, from, { timeout, polling: 100 });
 }
 
@@ -438,7 +451,7 @@ module.exports = {
   waitBackgroundLoaded, importFile, importFiles, importFolder,
   openLibrary, libraryEntries, openLibraryEntry, deleteLibraryEntry,
   openSettings, closeSettings, staffHeights, partRows,
-  markSvg, markerPresent, tap, pageStep, waitPageChange, gotoPage,
+  markSvg, markerPresent, tap, pageStep, waitPageChange, gotoPage, gotoMeasure,
   scrollState, resetScrollTop, staffCount,
   summarize, record,
   stats: () => ({ assertions, failures }),

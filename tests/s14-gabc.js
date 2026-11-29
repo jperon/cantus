@@ -861,14 +861,12 @@ async function runGabcFolder(browser, url, pageName, results) {
     await L.waitBackgroundLoaded(page, 180000);
     const state = await page.evaluate(() => {
       const slot = document.getElementById('page-current');
-      const totalText = document.getElementById('page-number')?.textContent || '';
-      const match = totalText.match(/\d+\s*\/\s*(\d+)/);
       const movements = window.movements || [];
       const pagesOf = (sourceIndex) => movements
         .filter((m) => m.sourceIndex === sourceIndex)
         .reduce((sum, m) => sum + (m.pageCount || 0), 0);
       return {
-        total: match ? parseInt(match[1], 10) : 0,
+        total: Number(document.getElementById('page-number')?.dataset.pageCount) || 0,
         pageSum: movements.reduce((sum, m) => sum + (m.pageCount || 0), 0),
         firstSourcePages: pagesOf(0),
         secondSourcePages: pagesOf(1),
@@ -910,8 +908,6 @@ async function notationState(page) {
     const ids = [...slot.querySelectorAll('.scroll-page svg [id]')]
       .map((el) => el.getAttribute('id') || '')
       .filter((id) => /-o\d+-e\d+$/.test(id));
-    const number = document.getElementById('page-number')?.textContent || '';
-    const match = number.match(/\d+\s*\/\s*(\d+)/);
     return {
       view: window.notationView,
       pressed: btn?.getAttribute('aria-pressed'),
@@ -931,7 +927,7 @@ async function notationState(page) {
       chantLines: slot.querySelectorAll('.scroll-page svg g.chantLine').length,
       squareNotes: slot.querySelectorAll('.scroll-page svg .note[source-index]').length,
       classicNotes: ids.length,
-      total: match ? parseInt(match[1], 10) : 0,
+      total: Number(document.getElementById('page-number')?.dataset.pageCount) || 0,
       transportHidden: document.getElementById('transport').classList.contains('hidden'),
       exportHidden: document.getElementById('export-overlay').classList.contains('hidden'),
       errorText: document.getElementById('protocol-error')?.textContent || '',
@@ -1000,15 +996,13 @@ async function playbackSnapshot(page) {
   return page.evaluate(() => {
     const state = window.__musicaPlaybackState();
     const seek = document.getElementById('transport-seek');
-    const number = document.getElementById('page-number')?.textContent || '';
-    const match = number.match(/\d+\s*\/\s*(\d+)/);
     return {
       ...state,
       transportHidden: document.getElementById('transport').classList.contains('hidden'),
       seekDisabled: !!seek?.disabled,
       seekValue: seek ? Number(seek.value) : 0,
       page: window.displayedPage ? window.displayedPage() : null,
-      total: match ? parseInt(match[1], 10) : 0,
+      total: Number(document.getElementById('page-number')?.dataset.pageCount) || 0,
     };
   });
 }

@@ -41,7 +41,10 @@ async function render(page) {
   return page.evaluate(() => {
     const svg = document.querySelector('#page-current .scroll-page svg');
     return {
-      pages: document.getElementById('page-number')?.textContent || '',
+      pages: (() => {
+        const el = document.getElementById('page-number');
+        return `${el?.dataset.page ?? '?'}/${el?.dataset.pageCount ?? '?'}`;
+      })(),
       hasSvg: !!svg,
       systems: svg ? svg.querySelectorAll('g.system').length : 0,
       scoretkMarks: svg ? svg.querySelectorAll('g.system[data-system], g.measure[data-ordinal]').length : 0,

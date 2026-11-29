@@ -77,9 +77,7 @@ async function runPage(browser, url, pageName, results) {
         // Le rendu de la page cible est asynchrone : attendre son SVG plutôt
         // qu'une durée fixe (la campagne complète ralentit le worker).
         await bounded('rendu de la page cible (suivi horizontal)', WAIT.pageRendered, page.waitForFunction(() => {
-          const txt = document.getElementById('page-number')?.textContent || '';
-          const m = txt.match(/(\d+)\s*\/\s*(\d+)/);
-          const top = m ? parseInt(m[1], 10) : null;
+          const top = window.displayedPage();
           const pages = [...document.querySelectorAll('#page-current .scroll-page')].map((d) => ({
             page: parseInt(d.dataset.page, 10),
             hasSvg: !!d.querySelector('svg'),
@@ -88,9 +86,7 @@ async function runPage(browser, url, pageName, results) {
           return !!(topPage && topPage.hasSvg && pages.some((p) => p.hasSvg));
         }, null, { timeout: WAIT.pageRendered, polling: 100 }));
         const view = await page.evaluate(() => {
-          const txt = document.getElementById('page-number')?.textContent || '';
-          const m = txt.match(/(\d+)\s*\/\s*(\d+)/);
-          const top = m ? parseInt(m[1], 10) : null;
+          const top = window.displayedPage();
           const pages = [...document.querySelectorAll('#page-current .scroll-page')].map((d) => ({
             page: parseInt(d.dataset.page, 10),
             hasSvg: !!d.querySelector('svg'),
@@ -185,8 +181,7 @@ async function runPage(browser, url, pageName, results) {
       try {
         await bounded('défilement pendant le glissé du curseur', WAIT.seekToPage,
           page.waitForFunction((prev) => {
-            const m = (document.getElementById('page-number')?.textContent || '').match(/(\d+)\s*\//);
-            return m && parseInt(m[1], 10) !== prev;
+            return window.displayedPage() !== prev;
           }, dragStart.page, { timeout: WAIT.seekToPage, polling: 50 }));
         dragMoved = true;
       } catch {
@@ -266,10 +261,7 @@ async function runPage(browser, url, pageName, results) {
       await bounded('changement de page', WAIT.pageChange, L.waitPageChange(page, 1, WAIT.pageChange));
       await page.waitForTimeout(700);
       const noData = await page.evaluate(() => ({
-        page: (() => {
-          const m = (document.getElementById('page-number')?.textContent || '').match(/(\d+)\s*\//);
-          return m ? parseInt(m[1], 10) : null;
-        })(),
+        page: window.displayedPage(),
         state: window.__musicaPlaybackState(),
         requests: window.__pbRequestsAfterChange,
       }));
@@ -298,8 +290,7 @@ async function runPage(browser, url, pageName, results) {
         reachedPlaying = await bounded('cale de la tête sur la nouvelle page', WAIT.seekToPage,
           page.waitForFunction(({ target, expected }) => {
             const s = window.__musicaPlaybackState ? window.__musicaPlaybackState() : null;
-            const m = (document.getElementById('page-number')?.textContent || '').match(/(\d+)\s*\//);
-            const shown = m ? parseInt(m[1], 10) : null;
+            const shown = window.displayedPage();
             if (!s || shown !== expected) return false;
             return Math.abs(s.position - target) <= 150 ? { position: s.position, state: s.state } : false;
           }, { target: targetPlaying, expected: targetPlayingPage },
@@ -492,8 +483,7 @@ async function runPage(browser, url, pageName, results) {
         try {
           await bounded('suivi après masquage d’une voix groupée', WAIT.seekToPage,
             page.waitForFunction((prev) => {
-              const m = (document.getElementById('page-number')?.textContent || '').match(/(\d+)\s*\//);
-              return m && parseInt(m[1], 10) !== prev;
+              return window.displayedPage() !== prev;
             }, from, { timeout: WAIT.seekToPage, polling: 100 }));
           followOk = true;
         } catch {
@@ -677,8 +667,7 @@ async function runPage(browser, url, pageName, results) {
       try {
         await bounded('suivi vertical avec portées condensées', WAIT.seekToPage,
           page.waitForFunction((prev) => {
-            const m = (document.getElementById('page-number')?.textContent || '').match(/(\d+)\s*\//);
-            return m && parseInt(m[1], 10) !== prev;
+            return window.displayedPage() !== prev;
           }, beforeSeek, { timeout: WAIT.seekToPage, polling: 100 }));
         pageChanged = true;
       } catch {
@@ -694,7 +683,7 @@ async function runPage(browser, url, pageName, results) {
           page: pageDiv ? parseInt(pageDiv.dataset.page, 10) : null,
           renderedPages: [...document.querySelectorAll('#page-current .scroll-page')]
             .map((div) => parseInt(div.dataset.page, 10)),
-          displayed: (document.getElementById('page-number')?.textContent || '').match(/(\d+)\s*\//)?.[1],
+          displayed: window.displayedPage(),
         };
       });
       L.record(results, '6. Portées vides : suivi et surlignage restent alignés après défilement', pageName,
@@ -784,8 +773,7 @@ async function runPage(browser, url, pageName, results) {
       try {
         await bounded('vue déplacée pendant le glissé', WAIT.seekToPage,
           page.waitForFunction((prev) => {
-            const m = (document.getElementById('page-number')?.textContent || '').match(/(\d+)\s*\//);
-            return m && parseInt(m[1], 10) !== prev;
+            return window.displayedPage() !== prev;
           }, dragPage, { timeout: WAIT.seekToPage, polling: 50 }));
         dragMoved = true;
       } catch {
@@ -930,9 +918,8 @@ async function runPage(browser, url, pageName, results) {
       await page.waitForTimeout(500);
       try { await page.screenshot({ path: shot('arret') }); } catch { /* capture facultative */ }
       const readView = () => page.evaluate(() => {
-        const m = (document.getElementById('page-number')?.textContent || '').match(/(\d+)\s*\//);
         return {
-          page: m ? parseInt(m[1], 10) : null,
+          page: window.displayedPage(),
           top: document.getElementById('page-current')?.scrollTop ?? 0,
           state: window.__musicaPlaybackState(),
         };
@@ -947,8 +934,7 @@ async function runPage(browser, url, pageName, results) {
         await bounded('défilement téléphone pendant le glissé du curseur', WAIT.seekToPage,
           page.waitForFunction((prev) => {
             const slot = document.getElementById('page-current');
-            const m = (document.getElementById('page-number')?.textContent || '').match(/(\d+)\s*\//);
-            const page = m ? parseInt(m[1], 10) : null;
+            const page = window.displayedPage();
             return (slot && slot.scrollTop > prev.top + 10) || (page != null && page !== prev.page);
           }, before, { timeout: WAIT.seekToPage, polling: 50 }));
         dragMoved = true;
