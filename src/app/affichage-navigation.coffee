@@ -737,13 +737,35 @@ setScrollPos = (pos) ->
 # considéré comme déjà amené
 SYSTEM_TOLERANCE = 10
 
-# Hauts des systèmes affichés, en coordonnées de défilement du slot. Toutes
-# les positions sont lues d'un coup, avant le scrollTo de l'appelant.
-systemTops = ->
+# Hauts et bas des systèmes affichés, en coordonnées de défilement du slot.
+# Toutes les positions sont lues d'un coup, avant le scrollTo de l'appelant.
+systemGeometry = ->
   slot = $("page-current")
+  tops = []
+  bottoms = []
+  return {tops, bottoms} unless slot
   base = slot.getBoundingClientRect().top - slot.scrollTop
   for system in slot.querySelectorAll ".scroll-page svg g.system"
-    system.getBoundingClientRect().top - base
+    rect = system.getBoundingClientRect()
+    tops.push rect.top - base
+    bottoms.push rect.bottom - base
+  {tops, bottoms}
+
+systemTops = -> systemGeometry().tops
+
+# Nombre de systèmes qui occupent l'écran, au moins partiellement. Sert à
+# désactiver le recouvrement en systèmes quand il ne peut pas s'appliquer
+# (mode horizontal, ou un seul système à l'écran).
+systemsOnScreenCount = ->
+  slot = $("page-current")
+  return 0 unless slot
+  {tops, bottoms} = systemGeometry()
+  current = slot.scrollTop
+  view = slot.clientHeight
+  count = 0
+  for top, index in tops
+    count++ if top < current + view and bottoms[index] > current
+  count
 
 # Haut du système qui croise le haut de l'écran une fois défilé à pos
 systemTopBefore = (tops, pos) ->
@@ -753,52 +775,66 @@ systemTopBefore = (tops, pos) ->
   found
 
 # Cible du défilement vertical selon le réglage « Défilement »
-# dir vaut 1 vers l'avant, -1 vers l'arrière
+# dir vaut 1 vers l'avant, -1 vers l'arrière.
+# Priorité : le recouvrement en systèmes l'emporte quand il s'applique (au
+# moins deux systèmes entièrement visibles et n > 0) ; sinon le recouvrement
+# en pourcentage ; sinon le pas de page.
 verticalTarget = (dir) ->
   slot = $("page-current")
   current = slot.scrollTop
-  {scrollUnit, overlap} = loadSettings()
-  tops = systemTops()
+  {scrollUnit, overlap, overlapSystems} = loadSettings()
   target = null
 
   if scrollUnit is "system"
     # Premier système sous le haut de l'écran (ou dernier au-dessus)
-    for top in tops
+    for top in systemTops()
       if dir > 0
         if top > current + SYSTEM_TOLERANCE
           target = top
           break
       else if top < current - SYSTEM_TOLERANCE
         target = top
-  else if overlap > 0
-    # Par page avec recouvrement : (1 - r) écran, puis retour au haut du
-    # système qui croise le haut de l'écran, à condition que cela avance
-    raw = current + dir * slot.clientHeight * (1 - overlap / 100)
-    target = systemTopBefore tops, raw
-    target = raw unless target? and (target - current) * dir > 0
   else
-    # Par page sans recouvrement : page SVG suivante après la dernière
-    # entièrement visible, ou page précédente (comportement historique)
-    svgs = slot.querySelectorAll ".scroll-page > svg"
-    base = slot.getBoundingClientRect().top - slot.scrollTop
-    svgTop = (svg) -> svg.getBoundingClientRect().top - base
-    if dir > 0
-      lastComplete = findLastCompleteSvg()
-      if lastComplete
-        index = Array.prototype.indexOf.call svgs, lastComplete
-        target = svgTop svgs[index + 1] if index + 1 < svgs.length
-      target = null unless target? and target > current + SYSTEM_TOLERANCE
-      # Aucune page entièrement visible (page plus haute que la zone de
-      # lecture, cas de la barre du bas) : viser le début de la page suivante
-      # plutôt qu'une demi-page, sinon « par page » ne changerait jamais de
-      # page. Le repli demi-page ne sert plus qu'en fin de partition.
-      unless target?
-        for svg in svgs when svgTop(svg) > current + SYSTEM_TOLERANCE
-          target = svgTop svg
-          break
-    else
-      for svg in svgs when svgTop(svg) < current - SYSTEM_TOLERANCE
-        target = svgTop svg
+    # Recouvrement en systèmes : la cible vient de la fonction pure
+    # (src/scroll-target.coffee), testée sans DOM. Une cible qui n'avance pas
+    # dans le sens demandé est ignorée : repli sur le pourcentage/page.
+    if overlapSystems > 0
+      {tops, bottoms} = systemGeometry()
+      computeTarget = window.__musicaScrollTarget?.systemOverlapTarget
+      if computeTarget?
+        target = computeTarget tops, bottoms, current, slot.clientHeight, overlapSystems, dir, SYSTEM_TOLERANCE
+      target = null unless target? and (target - current) * dir > SYSTEM_TOLERANCE
+
+    unless target?
+      if overlap > 0
+        # Par page avec recouvrement : (1 - r) écran, puis retour au haut du
+        # système qui croise le haut de l'écran, à condition que cela avance
+        raw = current + dir * slot.clientHeight * (1 - overlap / 100)
+        target = systemTopBefore systemTops(), raw
+        target = raw unless target? and (target - current) * dir > 0
+      else
+        # Par page sans recouvrement : page SVG suivante après la dernière
+        # entièrement visible, ou page précédente (comportement historique)
+        svgs = slot.querySelectorAll ".scroll-page > svg"
+        base = slot.getBoundingClientRect().top - slot.scrollTop
+        svgTop = (svg) -> svg.getBoundingClientRect().top - base
+        if dir > 0
+          lastComplete = findLastCompleteSvg()
+          if lastComplete
+            index = Array.prototype.indexOf.call svgs, lastComplete
+            target = svgTop svgs[index + 1] if index + 1 < svgs.length
+          target = null unless target? and target > current + SYSTEM_TOLERANCE
+          # Aucune page entièrement visible (page plus haute que la zone de
+          # lecture, cas de la barre du bas) : viser le début de la page suivante
+          # plutôt qu'une demi-page, sinon « par page » ne changerait jamais de
+          # page. Le repli demi-page ne sert plus qu'en fin de partition.
+          unless target?
+            for svg in svgs when svgTop(svg) > current + SYSTEM_TOLERANCE
+              target = svgTop svg
+              break
+        else
+          for svg in svgs when svgTop(svg) < current - SYSTEM_TOLERANCE
+            target = svgTop svg
 
   # Repli quand aucun système/page ne donne de cible : une demi-page
   target ?= current + dir * window.innerHeight * 0.5
