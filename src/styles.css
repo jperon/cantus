@@ -1610,6 +1610,38 @@ body.theme-dark .spinner-small {
   gap: 8px;
 }
 
+.page-jump-modes {
+  display: flex;
+  gap: 8px;
+}
+
+.page-jump-modes button {
+  flex: 1 1 auto;
+}
+
+.page-jump-modes .measure-mode-btn.active {
+  background: #222;
+  color: #fff;
+  border-color: #222;
+}
+
+.page-jump-movement-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.page-jump-movement-row label {
+  flex: 0 0 auto;
+  font-size: 14px;
+}
+
+#page-jump-movement {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+}
+
 #page-jump-input {
   flex: 1 1 auto;
   min-width: 0;
@@ -1714,6 +1746,12 @@ body.theme-sepia #page-jump-range {
   accent-color: #2c1810;
 }
 
+body.theme-sepia .measure-mode-btn.active {
+  background: #2c1810;
+  color: #f4ecd8;
+  border-color: #2c1810;
+}
+
 /* Thème sombre : fond opaque, contraste fort, cohérent avec le reste. */
 body.theme-dark #command-bar,
 body.theme-dark #command-menu,
@@ -1760,6 +1798,12 @@ body.theme-dark #page-jump-total {
 body.theme-dark #transport-seek,
 body.theme-dark #page-jump-range {
   accent-color: #ddd;
+}
+
+body.theme-dark .measure-mode-btn.active {
+  background: #eee;
+  color: #111;
+  border-color: #eee;
 }
 
 body.theme-dark #command-bar button:focus-visible,

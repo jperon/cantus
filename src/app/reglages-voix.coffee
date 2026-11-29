@@ -15,7 +15,7 @@ getMovementForPage = (globalPage) ->
   null
 
 # Settings defaults
-defaultSettings = { zoom: 40, theme: "white", tapSize: 30, scrollUnit: "page", overlap: 0, layout: "auto", renderEngine: "scoretk", masterVolume: 80, followPlayback: true, hideEmptyStaves: false, readAltChords: false, highlightMeasure: false, expandRepeats: true, pianoOnly: false, textSize: 100, nabcFont: "gregall" }
+defaultSettings = { zoom: 40, theme: "white", tapSize: 30, scrollUnit: "page", overlap: 0, layout: "auto", renderEngine: "scoretk", masterVolume: 80, followPlayback: true, hideEmptyStaves: false, readAltChords: false, highlightMeasure: false, expandRepeats: true, pianoOnly: false, textSize: 100, nabcFont: "gregall", measureNumbering: "global" }
 
 # Bornes et pas du réglage « Taille du texte » : pourcentage de la taille de
 # base du texte chanté, indépendant du zoom.

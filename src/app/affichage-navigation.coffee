@@ -86,23 +86,113 @@ openCommandMenu = ->
 toggleCommandMenu = ->
   if $("command-menu")?.classList.contains "hidden" then openCommandMenu() else closeCommandMenu()
 
-# Petit sélecteur de page : champ numérique et curseur synchronisés, Valider /
-# Annuler, Échap. Il s'ouvre depuis l'indicateur « 1/12 ».
+# Sélecteur de mesure : champ numérique et curseur synchronisés, Valider /
+# Annuler, Échap. Il s'ouvre depuis l'indicateur de mesure. La numérotation
+# (globale ou par mouvement) est un réglage persistant ; en mode par mouvement,
+# le mouvement à viser se choisit dans la même boîte. Si la carte
+# mesure→page manque (gabc carré, pont indisponible), la boîte revient au saut
+# de page.
+measurePages = (movementIndex) ->
+  pages = movements[movementIndex]?.pageByWrittenIndex
+  if Array.isArray(pages) and pages.length > 0 then pages else null
+
+knownMeasureTotal = (mode, movementIndex) ->
+  if mode is "movement"
+    measurePages(movementIndex)?.length ? 0
+  else
+    window.__musicaMesures?.knownMeasureTotals(movements).total ? 0
+
+# Page locale de la page globale affichée dans un mouvement donné.
+localPageInMovement = (movementIndex) ->
+  displayedPage() - getMovementStartPage(movementIndex) + 1
+
+fillMeasureJumpMovements = (selected) ->
+  select = $("page-jump-movement")
+  return unless select
+  select.innerHTML = ""
+  for movement, index in movements
+    option = document.createElement "option"
+    option.value = String index
+    option.textContent = t "nav.movementOption", {n: index + 1}
+    select.appendChild option
+  select.value = String Math.max 0, Math.min movements.length - 1, selected
+
+setMeasureJumpBounds = (value, total) ->
+  input = $("page-jump-input")
+  range = $("page-jump-range")
+  return unless input and range
+  total = parseInt total, 10
+  total = 1 unless isFinite(total) and total >= 1
+  value = parseInt value, 10
+  value = 1 unless isFinite value
+  value = Math.max 1, Math.min total, value
+  input.min = 1
+  input.max = total
+  input.value = value
+  range.min = 1
+  range.max = total
+  range.value = value
+  $("page-jump-total").textContent = "/ #{total}"
+
+# Met à jour les libellés et les contrôles visibles selon la nature du saut
+# (mesure ou repli page) et le mode de numérotation.
+updatePageJumpChrome = ->
+  box = $("page-jump")
+  return unless box
+  pageKind = box.dataset.kind is "page"
+  titleKey = if pageKind then "nav.pageFallbackTitle" else "nav.pageSelectorTitle"
+  inputKey = if pageKind then "nav.pageFallbackInputAria" else "nav.pageInputAria"
+  rangeKey = if pageKind then "nav.pageFallbackRangeAria" else "nav.pageRangeAria"
+  $("page-jump-title")?.textContent = t titleKey
+  $("page-jump-input")?.setAttribute "aria-label", t inputKey
+  $("page-jump-range")?.setAttribute "aria-label", t rangeKey
+  $("page-jump-modes")?.classList.toggle "hidden", pageKind
+  if pageKind
+    $("page-jump-movement-row")?.classList.add "hidden"
+    return
+  mode = measureMode()
+  for btn in document.querySelectorAll ".measure-mode-btn"
+    active = btn.dataset.mode is mode
+    btn.classList.toggle "active", active
+    btn.setAttribute "aria-pressed", String active
+  $("page-jump-movement-row")?.classList.toggle "hidden", mode isnt "movement"
+
+# Remplit la boîte pour la position affichée : mesure courante en global, ou
+# mouvement courant + mesure locale en mode par mouvement.
+resetMeasureJumpFields = ->
+  box = $("page-jump")
+  return unless box
+  box.dataset.kind = "measure"
+  mode = measureMode()
+  index = getCurrentMovementIndex()
+  if mode is "movement"
+    fillMeasureJumpMovements index
+    pages = measurePages index
+    unless pages
+      box.dataset.kind = "page"
+      setMeasureJumpBounds displayedPage(), pageCount
+      return
+    measure = window.__musicaMesures?.measureAtPage pages, localPageInMovement(index)
+    setMeasureJumpBounds (measure ? 1), pages.length
+  else
+    descriptor = window.__musicaMesures?.locateMeasure movements, displayedPage(), "global"
+    total = knownMeasureTotal "global"
+    if descriptor? and total > 0
+      setMeasureJumpBounds descriptor.measure, total
+    else
+      box.dataset.kind = "page"
+      setMeasureJumpBounds displayedPage(), pageCount
+
 closePageJump = ->
   $("page-jump")?.classList.add "hidden"
 
 openPageJump = ->
   return unless fileLoaded and pageCount > 0
   closeCommandMenu()
-  page = Math.max 1, Math.min pageCount, displayedPage()
-  input = $("page-jump-input")
-  range = $("page-jump-range")
-  input.max = pageCount
-  input.value = page
-  range.max = pageCount
-  range.value = page
-  $("page-jump-total").textContent = "/ #{pageCount}"
+  resetMeasureJumpFields()
+  updatePageJumpChrome()
   $("page-jump").classList.remove "hidden"
+  input = $("page-jump-input")
   input.focus()
   try
     input.select()
@@ -113,21 +203,43 @@ syncPageJump = (source) ->
   input = $("page-jump-input")
   range = $("page-jump-range")
   return unless input and range
+  max = parseInt input.max, 10
+  max = 1 unless isFinite(max) and max >= 1
   if source is input
     value = parseInt input.value
     return unless isFinite value
-    value = Math.max 1, Math.min pageCount, value
+    value = Math.max 1, Math.min max, value
     input.value = value
     range.value = value
   else
     input.value = range.value
 
 applyPageJump = ->
-  value = parseInt $("page-jump-input").value
+  input = $("page-jump-input")
+  value = parseInt input.value
   return unless isFinite value
-  value = Math.max 1, Math.min pageCount, value
+  max = parseInt input.max, 10
+  value = Math.max 1, Math.min (if isFinite(max) and max >= 1 then max else value), value
+  pageKind = $("page-jump")?.dataset.kind is "page"
   closePageJump()
-  goToPage value
+  if pageKind
+    goToPage value
+    return
+  mode = measureMode()
+  movementIndex = if mode is "movement"
+    parseInt $("page-jump-movement")?.value
+  else
+    0
+  page = window.__musicaMesures?.pageForMeasure movements, mode, movementIndex, value
+  goToPage page if page?
+
+setMeasureNumbering = (mode) ->
+  settings = loadSettings()
+  settings.measureNumbering = if mode is "movement" then "movement" else "global"
+  saveSettings settings
+  resetMeasureJumpFields()
+  updatePageJumpChrome()
+  showIndicator()
 
 nodeContains = (container, target) -> !!container and (container is target or container.contains target)
 
@@ -174,6 +286,14 @@ setupCommandBar = ->
   $("page-jump-range")?.addEventListener "input", -> syncPageJump $("page-jump-range")
   $("page-jump-confirm")?.addEventListener "click", applyPageJump
   $("page-jump-cancel")?.addEventListener "click", -> closePageJump()
+  $("page-jump-movement")?.addEventListener "change", ->
+    box = $("page-jump")
+    return unless box and box.dataset.kind isnt "page"
+    index = parseInt $("page-jump-movement").value
+    pages = measurePages index
+    if pages then setMeasureJumpBounds 1, pages.length else setMeasureJumpBounds 1, 1
+  Array.from(document.querySelectorAll(".measure-mode-btn")).forEach (btn) ->
+    btn.addEventListener "click", -> setMeasureNumbering btn.dataset.mode
   $("page-jump")?.addEventListener "keydown", (e) ->
     switch e.key
       when "Escape"

@@ -258,11 +258,17 @@ html(lang="en")
       button#menu-export(type="button" role="menuitem" data-i18n="nav.export") Export
       button#menu-settings(type="button" role="menuitem" data-i18n="nav.settings") Settings
     #page-jump.hidden(role="dialog" aria-modal="true" aria-labelledby="page-jump-title")
-      h2#page-jump-title(data-i18n="nav.pageSelectorTitle") Go to a page
+      h2#page-jump-title(data-i18n="nav.pageSelectorTitle") Go to a measure
+      #page-jump-modes.page-jump-modes(role="group" aria-label="Measure numbering" data-i18n-aria-label="nav.numbering")
+        button.measure-mode-btn.active(type="button" data-mode="global" data-i18n="nav.numberingGlobal" aria-pressed="true") Global
+        button.measure-mode-btn(type="button" data-mode="movement" data-i18n="nav.numberingMovement" aria-pressed="false") Per movement
+      #page-jump-movement-row.page-jump-movement-row
+        label(for="page-jump-movement" data-i18n="nav.jumpMovement") Movement
+        select#page-jump-movement.settings-select(data-i18n-aria-label="nav.jumpMovement")
       .page-jump-row
-        input#page-jump-input(type="number" min="1" step="1" inputmode="numeric" aria-label="Page number" data-i18n-aria-label="nav.pageInputAria")
+        input#page-jump-input(type="number" min="1" step="1" inputmode="numeric" aria-label="Measure number" data-i18n-aria-label="nav.pageInputAria")
         span#page-jump-total / 1
-      input#page-jump-range(type="range" min="1" max="1" step="1" value="1" aria-label="Page" data-i18n-aria-label="nav.pageRangeAria")
+      input#page-jump-range(type="range" min="1" max="1" step="1" value="1" aria-label="Measure" data-i18n-aria-label="nav.pageRangeAria")
       .page-jump-actions
         button#page-jump-cancel.settings-btn(type="button" data-i18n="nav.pageCancel") Cancel
         button#page-jump-confirm.settings-btn(type="button" data-i18n="nav.pageGo") Go

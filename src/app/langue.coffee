@@ -51,6 +51,8 @@ refreshDynamicTexts = ->
   renderBuildDate()
   renderTransport()
   rafraichirBasculeNotation?()
+  updatePageJumpChrome?()
+  refreshIndicatorText?()
   updateCommandBarSpace()
   renderHomeTexts?()
   renderRecentFiles?()
