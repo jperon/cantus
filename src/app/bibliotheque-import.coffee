@@ -226,7 +226,12 @@ resetLoadedScore = ->
   targetPage = null
   $("page-current").innerHTML = ""
   pageNumberEl = $("page-number")
-  pageNumberEl.textContent = "" if pageNumberEl
+  if pageNumberEl
+    pageNumberEl.textContent = ""
+    delete pageNumberEl.dataset.page
+    delete pageNumberEl.dataset.pageCount
+    delete pageNumberEl.dataset.measure
+    delete pageNumberEl.dataset.measureCount
   pageIndicatorEl = $("page-indicator")
   pageIndicatorEl.textContent = "" if pageIndicatorEl
   showImport()

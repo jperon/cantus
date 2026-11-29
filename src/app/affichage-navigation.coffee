@@ -247,13 +247,42 @@ scrollToPageTop = (page) ->
   else
     slot.scrollTop = 0
 
+# Texte de l'indicateur : « mesure/total », préfixé du mouvement en mode par
+# mouvement quand la partition en compte plusieurs. Repli page / pages quand la
+# carte mesure→page manque.
+measureMode = ->
+  if loadSettings().measureNumbering is "movement" then "movement" else "global"
+
+measureIndicatorText = (descriptor, page) ->
+  return "#{page} / #{pageCount}" unless descriptor?
+  text = "#{descriptor.measure}/#{descriptor.total}"
+  if descriptor.mode is "movement" and descriptor.movementCount > 1
+    text = "#{t 'nav.movementShort', {n: descriptor.movement, total: descriptor.movementCount}} · #{text}"
+  text
+
+setIndicatorData = (el, page, descriptor) ->
+  return unless el
+  el.dataset.page = page
+  el.dataset.pageCount = pageCount
+  if descriptor?
+    el.dataset.measure = descriptor.measure
+    el.dataset.measureCount = descriptor.total
+  else
+    delete el.dataset.measure
+    delete el.dataset.measureCount
+
+refreshIndicatorText = ->
+  page = displayedPage()
+  descriptor = window.__musicaMesures?.locateMeasure movements, page, measureMode()
+  text = measureIndicatorText descriptor, page
+  for target in [$("page-indicator"), $("page-number")]
+    continue unless target
+    target.textContent = text
+    setIndicatorData target, page, descriptor
+
 showIndicator = ->
   el = $("page-indicator")
-  page = displayedPage()
-  el.textContent = "#{page} / #{pageCount}"
-  pageNumberEl = $("page-number")
-  if pageNumberEl
-    pageNumberEl.textContent = "#{page}/#{pageCount}"
+  refreshIndicatorText()
   el.classList.add "visible"
   clearTimeout indicatorTimeout if indicatorTimeout
   indicatorTimeout = setTimeout ->
