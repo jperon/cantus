@@ -99,7 +99,7 @@ html(lang="en")
             button.scroll-unit-btn.active(type="button" data-unit="page" data-i18n="scroll.page") Per page
             button.scroll-unit-btn(type="button" data-unit="system" data-i18n="scroll.system") Per system
           #overlap-row.settings-row
-            label.settings-inline-label(for="overlap-select" data-i18n="settings.overlap") Overlap
+            label.settings-inline-label(for="overlap-select" data-i18n="settings.overlap") Overlap (%)
             select#overlap-select.settings-select
               option(value="0") 0 %
               option(value="10") 10 %
@@ -107,6 +107,16 @@ html(lang="en")
               option(value="30") 30 %
               option(value="40") 40 %
               option(value="50") 50 %
+          #overlap-systems-row.settings-row
+            label.settings-inline-label(for="overlap-systems-select" data-i18n="settings.overlapSystems") Overlap (systems)
+            select#overlap-systems-select.settings-select
+              option(value="0") 0
+              option(value="1") 1
+              option(value="2") 2
+              option(value="3") 3
+              option(value="4") 4
+          p#overlap-systems-hint.settings-hint.hidden(data-i18n="settings.overlapSystemsUnavailable") Unavailable: fewer than 2 systems on screen.
+          p#overlap-priority-hint.settings-hint(data-i18n="settings.overlapPriorityHint") System overlap takes precedence over the percentage when it applies.
         .settings-group
           span.settings-label(data-i18n="settings.theme") Theme
           .settings-row(role="group" aria-label="Theme" data-i18n-aria-label="settings.theme")
@@ -289,6 +299,7 @@ html(lang="en")
     script !{formatsJs}
     script !{timelineJs}
     script !{mesuresJs}
+    script !{scrollTargetJs}
     script !{i18nJs}
     //- Les échantillons de samples/ (manifeste + un Ogg par programme) sont
     //- chargés et décodés paresseusement, instrument par instrument.

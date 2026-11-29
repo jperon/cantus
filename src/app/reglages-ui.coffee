@@ -559,6 +559,10 @@ openSettings = ->
   # Accords [alt:] : réglage propre aux gabc, en exsurge comme dans la vue
   # classique issue de scoretk ; masqué sur toute autre source.
   $("read-alt-chords-group")?.classList.toggle "hidden", not estGabcAffiche()
+  # La disponibilité du recouvrement en systèmes dépend de la mise en page
+  # courante (horizontal, nombre de systèmes à l'écran) : la recalculer à
+  # chaque ouverture, sans toucher au réglage enregistré.
+  applyOverlapSystemsAvailability()
   renderPartsList()
   renderTempoUi()
   renderTranspositionUi()
@@ -670,7 +674,7 @@ setupSettings = ->
         settings = loadSettings()
         settings.scrollUnit = btn.dataset.unit
         saveSettings settings
-        applyScrollSettings settings.scrollUnit, settings.overlap or 0
+        applyScrollSettings settings.scrollUnit, settings.overlap or 0, settings.overlapSystems or 0
 
   # Disposition : le mode change la pagination, donc on recharge la partition
   # (comme le zoom).
@@ -699,10 +703,17 @@ setupSettings = ->
         saveSettings settings
         updateEngineButtons engine
 
-  # Overlap select
+  # Overlap select (pourcentage)
   $("overlap-select").addEventListener "change", (e) ->
     settings = loadSettings()
     settings.overlap = parseInt e.target.value
+    saveSettings settings
+
+  # Recouvrement en systèmes : prioritaire sur le pourcentage quand il
+  # s'applique (voir verticalTarget dans affichage-navigation.coffee).
+  $("overlap-systems-select")?.addEventListener "change", (e) ->
+    settings = loadSettings()
+    settings.overlapSystems = parseInt e.target.value
     saveSettings settings
 
   # Suivi du défilement : appliqué immédiatement, sans re-rendu

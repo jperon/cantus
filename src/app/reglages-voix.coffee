@@ -15,7 +15,7 @@ getMovementForPage = (globalPage) ->
   null
 
 # Settings defaults
-defaultSettings = { zoom: 40, theme: "white", tapSize: 30, scrollUnit: "page", overlap: 0, layout: "auto", renderEngine: "scoretk", masterVolume: 80, followPlayback: true, hideEmptyStaves: false, readAltChords: false, highlightMeasure: false, expandRepeats: true, pianoOnly: false, textSize: 100, nabcFont: "gregall", measureNumbering: "global" }
+defaultSettings = { zoom: 40, theme: "white", tapSize: 30, scrollUnit: "page", overlap: 0, overlapSystems: 0, layout: "auto", renderEngine: "scoretk", masterVolume: 80, followPlayback: true, hideEmptyStaves: false, readAltChords: false, highlightMeasure: false, expandRepeats: true, pianoOnly: false, textSize: 100, nabcFont: "gregall", measureNumbering: "global" }
 
 # Bornes et pas du réglage « Taille du texte » : pourcentage de la taille de
 # base du texte chanté, indépendant du zoom.
@@ -105,12 +105,36 @@ applyTextSize = (size) ->
   $("text-size-range").value = value
   $("text-size-value").textContent = formatPercent value
 
-applyScrollSettings = (unit, overlap) ->
+# Le recouvrement en systèmes n'a de sens qu'avec au moins DEUX systèmes
+# visibles : en mode horizontal (un système par page) ou quand un seul système
+# tient à l'écran, sa ligne reste visible (comme le pourcentage) mais elle est
+# désactivée, avec une indication courte plutôt que masquée.
+overlapSystemsAvailable = ->
+  return false unless fileLoaded and scrollMode is "vertical"
+  systemsOnScreenCount() >= 2
+
+applyOverlapSystemsAvailability = ->
+  select = $("overlap-systems-select")
+  return unless select
+  available = overlapSystemsAvailable()
+  select.disabled = not available
+  # L'indication « indisponible » ne s'affiche que si la ligne elle-même est
+  # visible (mode « Par page »).
+  rowHidden = $("overlap-systems-row")?.classList.contains "hidden"
+  $("overlap-systems-hint")?.classList.toggle "hidden", available or rowHidden
+
+applyScrollSettings = (unit, overlap, overlapSystems) ->
   currentScrollUnit = unit or "page"
   for btn in document.querySelectorAll ".scroll-unit-btn"
     btn.classList.toggle "active", btn.dataset.unit is unit
   $("overlap-select").value = String overlap
   $("overlap-row").classList.toggle "hidden", unit isnt "page"
+  systemsSelect = $("overlap-systems-select")
+  if systemsSelect
+    systemsSelect.value = String overlapSystems
+    $("overlap-systems-row").classList.toggle "hidden", unit isnt "page"
+    $("overlap-priority-hint")?.classList.toggle "hidden", unit isnt "page"
+    applyOverlapSystemsAvailability()
 
 # Réglage « Disposition » : "auto" décide sur la première page, "horizontal"
 # ou "vertical" impose la mise en page. Il ne change le rendu qu'au prochain
@@ -196,7 +220,7 @@ applyAllSettings = ->
   applyZoom settings.zoom
   applyTextSize settings.textSize
   applyNabcFont settings.nabcFont
-  applyScrollSettings settings.scrollUnit or "page", settings.overlap or 0
+  applyScrollSettings settings.scrollUnit or "page", settings.overlap or 0, settings.overlapSystems or 0
   applyLayoutSetting settings.layout
   applyRenderEngine settings.renderEngine
   applyMasterVolume settings.masterVolume

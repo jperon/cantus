@@ -136,6 +136,9 @@ un contrat imaginé (`pauseBefore`, `from`/`to`/`offset`) ne prouve rien.
   transposition) sans purge différée.
 - `tests/unit/playback.test.js` — résolution des marqueurs de synchronisation
   et suivi de page/système (`src/playback.coffee`).
+- `tests/unit/scroll-target.test.js` — cible du recouvrement en systèmes
+  (`src/scroll-target.coffee`) : avance/recul, n limité au nombre de systèmes
+  visibles, repli à un seul système.
 - `tests/unit/timeline.test.js` — slices de mouvement, segments de lecture,
   pauses et marqueurs de synchronisation de la timeline pure
   (`src/timeline.coffee`, non encore branchée).
@@ -258,6 +261,11 @@ référence), `--samples` le build courant. Ce script n'est pas lancé par
   « Vertical » sur ce fichier naturellement horizontal et le retour à « Auto »
   qui repasse en vertical quand un rechargement le justifie, enfin le retour à
   un fichier vertical. `index.html` et `spa.html`.
+- `s17-overlap-systems.js` — recouvrement en systèmes : sur une partition
+  verticale à plusieurs systèmes par écran (Bach), après un tap droit avec
+  n = 1, le dernier système entièrement visible avant le tap vient en haut de
+  l'écran ; la ligne est active et le pourcentage réglé en même temps ne
+  l'emporte pas. `index.html` et `spa.html`.
 
 ## Réglages de lecture
 
@@ -303,6 +311,12 @@ Le panneau Réglages expose :
   même unité. Le bouton « Tempo du fichier » (ou un champ vidé) efface le
   réglage. Appliqué sans re-rendu SVG ; un changement pendant la lecture
   reprend à la même position musicale (voir BUILD.md, « Tempo de lecture »).
+- **Défilement** (Par page / Par système) : en « Par page », deux
+  recouvrements coexistent — un pourcentage (0–50 %) et un nombre de systèmes
+  (0–4). Le recouvrement en systèmes l'emporte quand il s'applique (au moins
+  deux systèmes entièrement visibles) ; sinon le pourcentage, puis le pas de
+  page. La ligne « systèmes » reste visible mais désactivée en mode horizontal
+  ou quand moins de deux systèmes tiennent à l'écran.
 - **Suivre le défilement** : pendant la lecture, amène la page ou le système
   courant à l'écran (défaut activé, sans re-rendu).
 - **Vider le cache** : purge les caches de rendu SVG et de données de lecture,
