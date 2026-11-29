@@ -221,8 +221,8 @@ applyPageJump = ->
   max = parseInt input.max, 10
   value = Math.max 1, Math.min (if isFinite(max) and max >= 1 then max else value), value
   pageKind = $("page-jump")?.dataset.kind is "page"
-  closePageJump()
   if pageKind
+    closePageJump()
     goToPage value
     return
   mode = measureMode()
@@ -231,7 +231,9 @@ applyPageJump = ->
   else
     0
   page = window.__musicaMesures?.pageForMeasure movements, mode, movementIndex, value
-  goToPage page if page?
+  return unless page?
+  closePageJump()
+  goToPage page
 
 setMeasureNumbering = (mode) ->
   settings = loadSettings()
@@ -392,6 +394,7 @@ setIndicatorData = (el, page, descriptor) ->
     delete el.dataset.measureCount
 
 refreshIndicatorText = ->
+  return if pageCount <= 0
   page = displayedPage()
   descriptor = window.__musicaMesures?.locateMeasure movements, page, measureMode()
   text = measureIndicatorText descriptor, page
