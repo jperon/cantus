@@ -383,6 +383,7 @@ function compileScripts() {
     midiJs: minify(compileCoffee('midi.coffee')),
     formatsJs: minify(compileCoffee('formats.coffee')),
     timelineJs: minify(compileCoffee('timeline.coffee')),
+    mesuresJs: minify(compileCoffee('mesures.coffee')),
     i18nJs: minify(compileI18n()),
     audioJs: minify(compileCoffee('audio.coffee')),
     playbackJs: minify(compileCoffee('playback.coffee')),
@@ -513,7 +514,7 @@ async function build() {
 
   const fflateSetup = readFflate();
   const formats = loadFormats();
-  const { mxlJs, storageJs, svgCacheJs, playbackCacheJs, renderVersionJs, midiJs, formatsJs, timelineJs, i18nJs, audioJs, playbackJs, workerJs, appJs } = compileScripts();
+  const { mxlJs, storageJs, svgCacheJs, playbackCacheJs, renderVersionJs, midiJs, formatsJs, timelineJs, mesuresJs, i18nJs, audioJs, playbackJs, workerJs, appJs } = compileScripts();
 
   // 10. Read CSS
   const css = readCss();
@@ -565,6 +566,7 @@ async function build() {
     midiJs,
     formatsJs,
     timelineJs,
+    mesuresJs,
     i18nJs,
     audioJs,
     playbackJs,
@@ -612,7 +614,7 @@ async function buildSpa() {
   const fflateSetup = readFflate();
   const samples = readSamplesForSpa();
   const formats = loadFormats();
-  const { mxlJs, storageJs, svgCacheJs, playbackCacheJs, renderVersionJs, midiJs, formatsJs, timelineJs, i18nJs, audioJs, playbackJs, workerJs, appJs } = compileScripts();
+  const { mxlJs, storageJs, svgCacheJs, playbackCacheJs, renderVersionJs, midiJs, formatsJs, timelineJs, mesuresJs, i18nJs, audioJs, playbackJs, workerJs, appJs } = compileScripts();
   const scoretkInline = readScoretk();
   const scoretkAvailable = !!scoretkInline;
   const engravingAvailable = !!(scoretkInline && scoretkInline.engraveGlue);
@@ -701,6 +703,7 @@ ${workerJs}
     midiJs,
     formatsJs,
     timelineJs,
+    mesuresJs,
     i18nJs,
     audioJs,
     playbackJs,

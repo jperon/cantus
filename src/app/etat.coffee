@@ -117,7 +117,7 @@ layoutLabel = ->
   if scrollMode is "horizontal" then "h1" else "v"
 
 # Movement tracking
-movements = []  # [{id, pageCount, pushed, loaded}]
+movements = []  # [{id, pageCount, pushed, loaded, pageByWrittenIndex}]
 pendingRenders = new Map()  # "movementId:page" -> resolve function
 pushedPages = {}  # movementId -> last page of the initial push received (in order)
 # Variante de voix du XML chargé dans le worker, par mouvement. Un rendu (SVG
@@ -177,7 +177,7 @@ playback =
 # Installe un mouvement chargé : même traitement pour la réponse `movementLoaded`
 # du worker et pour un mouvement grégorien mis en page dans la page. Le jeton du
 # chargement est vérifié par l'appelant (réponse d'un rendu remplacé ignorée).
-applyMovementLoaded = (movementId, mvPages, pushed, detectedMode) ->
+applyMovementLoaded = (movementId, mvPages, pushed, detectedMode, pageByWrittenIndex) ->
   awaitingLoad = false
   # Le mode est décidé par le worker sur la première page de ce chargement, ou
   # imposé par la disposition grégorienne (verticale) ; les mouvements suivants
@@ -196,6 +196,9 @@ applyMovementLoaded = (movementId, mvPages, pushed, detectedMode) ->
     mv.pageCount = mvPages
     mv.loaded = true
     mv.pushed = pushed
+    # Carte mesure écrite -> page locale du mouvement, envoyée par le worker.
+    # Les mouvements grégoriens (mis en page dans la page) n'en ont pas.
+    mv.pageByWrittenIndex = pageByWrittenIndex if Array.isArray pageByWrittenIndex
   # Update total page count
   pageCount = movements.reduce (sum, m) ->
     sum + (m.pageCount or 0)
@@ -252,8 +255,8 @@ handleWorkerMessage = (e) ->
     when "movementLoaded"
       # Réponse d'un chargement abandonné (suppression, rechargement) : ignorer
       return if (movementLoadTokens.get e.data.movementId) isnt loadToken
-      {movementId, pageCount: mvPages, pushed, scrollMode: detectedMode} = e.data
-      applyMovementLoaded movementId, mvPages, pushed, detectedMode
+      {movementId, pageCount: mvPages, pushed, scrollMode: detectedMode, pageByWrittenIndex} = e.data
+      applyMovementLoaded movementId, mvPages, pushed, detectedMode, pageByWrittenIndex
 
     when "svg"
       {movementId, page, svg} = e.data

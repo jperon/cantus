@@ -418,6 +418,9 @@ loadMovement = (movementId, xmlString, pageWidth, pageHeight, scale = 40, textSi
     pushed
     scrollMode: mode
     loadToken
+    # Pont mesure écrite (indice local 0-basé) -> page locale 1-basée, pour
+    # l'indicateur et le saut de mesure. Tableau vide si le pont a échoué.
+    pageByWrittenIndex: mv.pageByWrittenIndex ? []
   }
   if pushed > 0
     for page in [1..pushed]
