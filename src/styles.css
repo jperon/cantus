@@ -1615,11 +1615,18 @@ body.theme-dark .spinner-small {
   gap: 8px;
 }
 
+.page-jump-modes.hidden,
+#page-jump-movement-row.hidden {
+  display: none;
+}
+
 .page-jump-modes button {
   flex: 1 1 auto;
 }
 
-.page-jump-modes .measure-mode-btn.active {
+/* Le sélecteur d'ID de `#page-jump button` l'emporte sur une simple classe :
+   le mode actif doit garder le style des autres boutons à bascule. */
+#page-jump .page-jump-modes .measure-mode-btn.active {
   background: #222;
   color: #fff;
   border-color: #222;
@@ -1746,7 +1753,7 @@ body.theme-sepia #page-jump-range {
   accent-color: #2c1810;
 }
 
-body.theme-sepia .measure-mode-btn.active {
+body.theme-sepia #page-jump .measure-mode-btn.active {
   background: #2c1810;
   color: #f4ecd8;
   border-color: #2c1810;
@@ -1800,7 +1807,7 @@ body.theme-dark #page-jump-range {
   accent-color: #ddd;
 }
 
-body.theme-dark .measure-mode-btn.active {
+body.theme-dark #page-jump .measure-mode-btn.active {
   background: #eee;
   color: #111;
   border-color: #eee;

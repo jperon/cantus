@@ -146,7 +146,9 @@ updatePageJumpChrome = ->
   $("page-jump-title")?.textContent = t titleKey
   $("page-jump-input")?.setAttribute "aria-label", t inputKey
   $("page-jump-range")?.setAttribute "aria-label", t rangeKey
-  $("page-jump-modes")?.classList.toggle "hidden", pageKind
+  # Le choix du mode n'a de sens qu'avec plusieurs mouvements.
+  singleMovement = movements.length <= 1
+  $("page-jump-modes")?.classList.toggle "hidden", pageKind or singleMovement
   if pageKind
     $("page-jump-movement-row")?.classList.add "hidden"
     return
@@ -155,7 +157,8 @@ updatePageJumpChrome = ->
     active = btn.dataset.mode is mode
     btn.classList.toggle "active", active
     btn.setAttribute "aria-pressed", String active
-  $("page-jump-movement-row")?.classList.toggle "hidden", mode isnt "movement"
+  $("page-jump-movement-row")?.classList.toggle "hidden",
+    singleMovement or mode isnt "movement"
 
 # Remplit la boîte pour la position affichée : mesure courante en global, ou
 # mouvement courant + mesure locale en mode par mouvement.

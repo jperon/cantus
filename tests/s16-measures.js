@@ -39,18 +39,32 @@ async function state(page) {
 }
 
 async function boxState(page) {
-  return page.evaluate(() => ({
-    title: document.getElementById('page-jump-title')?.textContent,
-    value: document.getElementById('page-jump-input')?.value,
-    max: document.getElementById('page-jump-input')?.max,
-    total: document.getElementById('page-jump-total')?.textContent,
-    modeButtons: document.querySelectorAll('.measure-mode-btn').length,
-    movementHidden: document.getElementById('page-jump-movement-row')?.classList.contains('hidden'),
-    options: document.querySelectorAll('#page-jump-movement option').length,
-    selected: document.getElementById('page-jump-movement')?.value,
-    movementActive: document.querySelector('.measure-mode-btn[data-mode="movement"]')?.classList.contains('active'),
-    globalActive: document.querySelector('.measure-mode-btn[data-mode="global"]')?.classList.contains('active'),
-  }));
+  return page.evaluate(() => {
+    const style = (selector) => {
+      const el = document.querySelector(selector);
+      return el ? getComputedStyle(el) : null;
+    };
+    const globalBtn = document.querySelector('.measure-mode-btn[data-mode="global"]');
+    const movementBtn = document.querySelector('.measure-mode-btn[data-mode="movement"]');
+    return {
+      title: document.getElementById('page-jump-title')?.textContent,
+      value: document.getElementById('page-jump-input')?.value,
+      max: document.getElementById('page-jump-input')?.max,
+      total: document.getElementById('page-jump-total')?.textContent,
+      modeButtons: document.querySelectorAll('.measure-mode-btn').length,
+      modesDisplay: style('#page-jump-modes')?.display,
+      movementHidden: document.getElementById('page-jump-movement-row')?.classList.contains('hidden'),
+      movementDisplay: style('#page-jump-movement-row')?.display,
+      options: document.querySelectorAll('#page-jump-movement option').length,
+      selected: document.getElementById('page-jump-movement')?.value,
+      movementActive: movementBtn?.classList.contains('active'),
+      globalActive: globalBtn?.classList.contains('active'),
+      globalPressed: globalBtn?.getAttribute('aria-pressed'),
+      movementPressed: movementBtn?.getAttribute('aria-pressed'),
+      globalBg: globalBtn ? getComputedStyle(globalBtn).backgroundColor : null,
+      movementBg: movementBtn ? getComputedStyle(movementBtn).backgroundColor : null,
+    };
+  });
 }
 
 async function confirmJump(page) {
@@ -84,6 +98,15 @@ async function run(browser, url, pageName, results) {
         box.modeButtons === 2 && box.globalActive && box.movementHidden ? 'OK' : 'ÉCHEC',
       JSON.stringify(box));
 
+    // Le bouton du mode courant doit se distinguer visuellement de l'autre, et
+    // la ligne « Mouvement » ne doit pas rester affichée en mode global.
+    L.record(results, '16. Boîte : mode actif distinct, ligne Mouvement masquée', pageName,
+      box.globalBg !== box.movementBg && box.globalPressed === 'true' &&
+        box.movementPressed === 'false' && box.movementDisplay === 'none' &&
+        box.modesDisplay !== 'none' ? 'OK' : 'ÉCHEC',
+      `fonds ${box.globalBg} / ${box.movementBg}, aria ${box.globalPressed}/${box.movementPressed}, ` +
+      `ligne ${box.movementDisplay}, modes ${box.modesDisplay}`);
+
     // Mode par mouvement : deux indications, choix du mouvement, réglage
     // mémorisé dans musica-settings.
     await page.click('.measure-mode-btn[data-mode="movement"]');
@@ -95,6 +118,12 @@ async function run(browser, url, pageName, results) {
         modeBox.movementHidden === false && modeBox.options === 3 &&
         modeBox.selected === '0' && modeBox.movementActive ? 'OK' : 'ÉCHEC',
       `texte « ${movementMode.text} », ${JSON.stringify(modeBox)}`);
+
+    L.record(results, '16. Boîte : le mode par mouvement devient le bouton actif', pageName,
+      modeBox.movementBg !== modeBox.globalBg && modeBox.movementPressed === 'true' &&
+        modeBox.globalPressed === 'false' && modeBox.movementDisplay !== 'none' ? 'OK' : 'ÉCHEC',
+      `fonds ${modeBox.globalBg} / ${modeBox.movementBg}, aria ${modeBox.globalPressed}/${modeBox.movementPressed}, ` +
+      `ligne ${modeBox.movementDisplay}`);
 
     // Mesure 2 du mouvement 2 : elle partage sa page avec la mesure 1, donc
     // l'indicateur affiche la première mesure de la page (1/2), conformément à
