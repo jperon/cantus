@@ -87,7 +87,8 @@ async function gabcState(page) {
     const slot = document.getElementById('page-current');
     const svgs = [...slot.querySelectorAll('.scroll-page svg')];
     const text = [...slot.querySelectorAll('svg text')].map((el) => el.textContent).join(' ');
-    const total = document.getElementById('page-number')?.textContent || '';
+    const indicator = document.getElementById('page-number');
+    const total = indicator?.textContent || '';
     return {
       svgs: svgs.length,
       chantLines: slot.querySelectorAll('g.chantLine').length,
@@ -96,6 +97,9 @@ async function gabcState(page) {
       title: text.includes('Kyrie'),
       lyrics: /lé|ison|ri-e/.test(text),
       total,
+      // L'indicateur affiche « mesure/total » : le nombre de pages se lit dans
+      // la donnée, pas dans ce texte.
+      pages: Number(indicator?.dataset.pageCount) || 0,
       hasVerticalWrapper: !!slot.querySelector('.scroll-wrapper.vertical'),
       transportHidden: document.getElementById('transport').classList.contains('hidden'),
       overflow: document.documentElement.scrollWidth - window.innerWidth,
@@ -672,7 +676,7 @@ async function runLarge(browser, url, pageName, results) {
     await L.waitReady(page);
     await importGabc(page, KYRIE);
     const state = await gabcState(page);
-    const total = parseInt((state.total.split('/')[1] || '0'), 10);
+    const total = state.pages;
     const bounds = await viewBoxState(page);
     L.record(results, '14. Fixture longue : au moins trois lignes à 1200 px', pageName,
       total >= 3 && state.overflow <= 0 && state.svgRights.every((right) => right <= 1201) ? 'OK' : 'ÉCHEC',

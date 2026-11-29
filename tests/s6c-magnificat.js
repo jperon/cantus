@@ -92,10 +92,10 @@ async function runPage(browser, url, pageName, results) {
         const slot = document.getElementById('page-current');
         window.__loopProbeTimer = setInterval(() => {
           const st = window.__musicaPlaybackState ? window.__musicaPlaybackState() : null;
-          const m = (document.getElementById('page-number')?.textContent || '').match(/(\d+)\s*\//);
+          const m = window.displayedPage();
           window.__loopProbe.samples.push({
             pos: st ? st.position : null,
-            page: m ? parseInt(m[1], 10) : null,
+            page: m ?? null,
           });
         }, 100);
         void slot;
@@ -195,14 +195,14 @@ async function runPage(browser, url, pageName, results) {
       await page.waitForTimeout(400);
       const pausedBefore = await page.evaluate(() => {
         const st = window.__musicaPlaybackState();
-        const m = (document.getElementById('page-number')?.textContent || '').match(/(\d+)\s*\//);
-        return { pos: st.position, page: m ? parseInt(m[1], 10) : null, seeks: window.__loopProbe.seeks.length };
+        const m = window.displayedPage();
+        return { pos: st.position, page: m ?? null, seeks: window.__loopProbe.seeks.length };
       });
       await page.waitForTimeout(1000);
       const pausedAfter = await page.evaluate(() => {
         const st = window.__musicaPlaybackState();
-        const m = (document.getElementById('page-number')?.textContent || '').match(/(\d+)\s*\//);
-        return { pos: st.position, page: m ? parseInt(m[1], 10) : null, state: st.state, seeks: window.__loopProbe.seeks.length };
+        const m = window.displayedPage();
+        return { pos: st.position, page: m ?? null, state: st.state, seeks: window.__loopProbe.seeks.length };
       });
       const pausedOk = pausedAfter.state === 'paused' &&
         Math.abs(pausedAfter.pos - pausedBefore.pos) <= 100 &&
@@ -224,16 +224,16 @@ async function runPage(browser, url, pageName, results) {
       await L.closeSettings(page);
       const followOffStart = await page.evaluate(() => {
         window.__loopProbe.seeks = [];
-        const m = (document.getElementById('page-number')?.textContent || '').match(/(\d+)\s*\//);
-        return { page: m ? parseInt(m[1], 10) : null, seeks: window.__loopProbe.seeks.length };
+        const m = window.displayedPage();
+        return { page: m ?? null, seeks: window.__loopProbe.seeks.length };
       });
       await page.click('#transport-play');
       await waitState(page, 'playing');
       await page.waitForTimeout(6000);
       const followOffEnd = await page.evaluate(() => {
         const st = window.__musicaPlaybackState();
-        const m = (document.getElementById('page-number')?.textContent || '').match(/(\d+)\s*\//);
-        return { page: m ? parseInt(m[1], 10) : null, pos: st.position, seeks: window.__loopProbe.seeks.length };
+        const m = window.displayedPage();
+        return { page: m ?? null, pos: st.position, seeks: window.__loopProbe.seeks.length };
       });
       L.record(results, '6. Magnificat, followPlayback=false : page stable, aucun seek', pageName,
         followOffEnd.page === followOffStart.page && followOffEnd.seeks === 0 && followOffEnd.pos > 1000 ? 'OK' : 'ÉCHEC',

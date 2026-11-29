@@ -189,14 +189,14 @@ async function playbackSample(page, movementId = 1, linearRepeats = false) {
   }), { id: movementId, linear: !!linearRepeats, timeout: WAIT.playbackData });
 }
 
-// Après un rechargement, le worker peut encore démarrer : attendre que la
-// bibliothèque soit proposée avant de cliquer dessus.
+// Page affichée, dans la même convention que l'application (celle du suivi,
+// des sauvegardes de position et des sauts de mouvement). Le texte de
+// #page-number est un numéro de mesure depuis l'indicateur mesure/total : on
+// ne le relit donc pas, on interroge window.displayedPage().
 async function displayedPageNumber(page) {
-  return page.evaluate(() => {
-    const txt = document.getElementById('page-number')?.textContent || '';
-    const m = txt.match(/(\d+)\s*\//);
-    return m ? parseInt(m[1], 10) : null;
-  });
+  return page.evaluate(() => (typeof window.displayedPage === 'function'
+    ? window.displayedPage()
+    : null));
 }
 
 async function waitLibraryReady(page, timeout = WAIT.libraryReady) {
