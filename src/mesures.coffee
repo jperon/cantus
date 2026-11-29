@@ -1,11 +1,13 @@
 # mesures.coffee — passage entre pages et mesures, sans DOM.
 #
-# Le worker renvoie pour chaque mouvement `pageByWrittenIndex` (voir
+# Le worker renvoie pour chaque mouvement `pageByMeasure` (voir
 # `buildPageIndex` dans worker.coffee) : une entrée par mesure écrite LOCALE au
-# mouvement, dans l'ordre du XML, dont la valeur est la page locale 1-basée (ou
-# null quand le pont n'a pas su la résoudre). Ce module traduit entre cette
-# carte et les numéros de mesure affichés, en numérotation globale (à la suite
-# sur toute la partition) ou par mouvement.
+# mouvement, indexée par son ordinal 0-basé (longueur = nombre réel de mesures).
+# Les mesures de silence (multi-repos replié) n'ont pas d'entrée au timemap et
+# héritent de la page de la dernière mesure connue. `pageByWrittenIndex` reste
+# la carte compacte du suivi de lecture (elle ne sert ici qu'en son absence).
+# Ce module traduit entre cette carte et les numéros de mesure affichés, en
+# numérotation globale (à la suite sur toute la partition) ou par mouvement.
 #
 # API exposée (window.__musicaMesures dans la page, module.exports en CommonJS
 # pour les tests Node) :
@@ -19,8 +21,8 @@
 #   locateMeasure(movements, globalPage, mode) -> indication ou null
 #       {mode, measure, total, totalComplete, movement, movementCount} pour la
 #       page globale affichée. `movements` sont les objets de l'application
-#       ({pageCount, pageByWrittenIndex}). null quand la carte manque ou est
-#       vide : l'appelant retombe sur l'affichage page / pages.
+#       ({pageCount, pageByMeasure, pageByWrittenIndex}). null quand la carte
+#       manque ou est vide : l'appelant retombe sur l'affichage page / pages.
 #   pageForMeasure(movements, mode, movementIndex, measure) -> page globale ou null
 #       Index de mouvement 0-basé ; ignoré en mode global. Sert au saut.
 #   MODE_GLOBAL, MODE_MOVEMENT
@@ -34,6 +36,15 @@ normalizeMode = (mode) ->
 # Une carte utilisable porte au moins une mesure.
 hasMap = (pages) ->
   Array.isArray(pages) and pages.length > 0
+
+# Carte mesure → page d'un mouvement. `pageByMeasure` est indexée par ordinal
+# et doit primer : la carte compacte du suivi n'a pas la même longueur dès
+# qu'une mesure de silence multiple n'est pas gravée. `pageByWrittenIndex` ne
+# sert de repli que pour un mouvement sans carte indexée (gabc, ancien worker).
+measureMap = (movement) ->
+  pages = movement?.pageByMeasure
+  return pages if hasMap pages
+  movement?.pageByWrittenIndex
 
 positivePage = (value) ->
   page = Number value
@@ -86,8 +97,9 @@ knownMeasureTotals = (movements) ->
   for movement in movements or []
     count = Number(movement?.pageCount) or 0
     continue if count is 0
-    if hasMap movement.pageByWrittenIndex
-      total += movement.pageByWrittenIndex.length
+    pages = measureMap movement
+    if hasMap pages
+      total += pages.length
     else
       complete = false
   {total, complete}
@@ -102,7 +114,7 @@ locateMeasure = (movements, globalPage, mode = MODE_GLOBAL) ->
     count = Number(movement?.pageCount) or 0
     continue if count is 0
     if page <= offset + count
-      pages = movement.pageByWrittenIndex
+      pages = measureMap movement
       return null unless hasMap pages
       localMeasure = measureAtPage pages, page - offset
       return null unless localMeasure?
@@ -122,17 +134,19 @@ locateMeasure = (movements, globalPage, mode = MODE_GLOBAL) ->
       for previous, previousIndex in movements when previousIndex < index
         previousCount = Number(previous?.pageCount) or 0
         continue if previousCount is 0
-        return null unless hasMap previous.pageByWrittenIndex
-        before += previous.pageByWrittenIndex.length
+        previousPages = measureMap previous
+        return null unless hasMap previousPages
+        before += previousPages.length
       total = before + pages.length
       complete = true
       for next, nextIndex in movements when nextIndex > index
         nextCount = Number(next?.pageCount) or 0
         continue if nextCount is 0
-        unless hasMap next.pageByWrittenIndex
+        nextPages = measureMap next
+        unless hasMap nextPages
           complete = false
           continue
-        total += next.pageByWrittenIndex.length
+        total += nextPages.length
       return {
         mode: MODE_GLOBAL
         measure: before + localMeasure
@@ -154,7 +168,7 @@ pageForMeasure = (movements, mode, movementIndex, measure) ->
     index = Number movementIndex
     return null unless isFinite(index) and index >= 0 and index < movements.length
     movement = movements[index]
-    pages = movement?.pageByWrittenIndex
+    pages = measureMap movement
     return null unless hasMap pages
     localPage = pageOfMeasure pages, wanted
     return null unless localPage?
@@ -167,7 +181,7 @@ pageForMeasure = (movements, mode, movementIndex, measure) ->
   for movement in movements
     count = Number(movement?.pageCount) or 0
     continue if count is 0
-    pages = movement?.pageByWrittenIndex
+    pages = measureMap movement
     return null unless hasMap pages
     if wanted <= cumulative + pages.length
       localPage = pageOfMeasure pages, wanted - cumulative

@@ -49,6 +49,35 @@ test('pageOfMeasure : page de la mesure, null -> suivante connue puis précéden
   assert.strictEqual(mesures.pageOfMeasure([1, 1], 9), null);
 });
 
+test('carte à trous : la position dans la carte est l’ordinal de mesure', () => {
+  // Mesures 2 et 3 sans entrée (multi-repos replié) : elles ne décalent pas
+  // les suivantes.
+  const pages = [1, null, null, 2, 2, 3];
+  assert.strictEqual(mesures.measureAtPage(pages, 1), 1);
+  assert.strictEqual(mesures.measureAtPage(pages, 2), 4);
+  assert.strictEqual(mesures.measureAtPage(pages, 3), 6);
+  assert.strictEqual(mesures.pageOfMeasure(pages, 2), 2);
+  assert.strictEqual(mesures.pageOfMeasure(pages, 3), 2);
+});
+
+test('pageByMeasure prime sur la carte compacte du suivi', () => {
+  // Sept mesures écrites, mais la carte compacte n'a que les trois mesures
+  // gravées : l'indicateur doit lire les sept entrées indexées.
+  const movements = [{
+    pageCount: 3,
+    pageByMeasure: [1, 1, 1, 2, 2, 2, 3],
+    pageByWrittenIndex: [1, 2, 3],
+  }];
+  assert.deepStrictEqual(mesures.locateMeasure(movements, 2, 'global'), {
+    mode: 'global', measure: 4, total: 7, totalComplete: true, movement: 1, movementCount: 1,
+  });
+  assert.strictEqual(mesures.locateMeasure(movements, 2, 'movement').measure, 4);
+  assert.strictEqual(mesures.pageForMeasure(movements, 'global', 0, 3), 1);
+  assert.strictEqual(mesures.pageForMeasure(movements, 'global', 0, 4), 2);
+  assert.strictEqual(mesures.pageForMeasure(movements, 'global', 0, 7), 3);
+  assert.deepStrictEqual(mesures.knownMeasureTotals(movements), { total: 7, complete: true });
+});
+
 test('locateMeasure : deux mouvements, numérotation globale', () => {
   const movements = [
     { pageCount: 2, pageByWrittenIndex: [1, 1, 2] },

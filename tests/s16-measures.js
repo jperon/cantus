@@ -14,6 +14,7 @@ async function state(page) {
     const movements = (window.movements || []).map((m) => ({
       pageCount: m.pageCount || 0,
       measures: Array.isArray(m.pageByWrittenIndex) ? m.pageByWrittenIndex.length : null,
+      indexed: Array.isArray(m.pageByMeasure) ? m.pageByMeasure.length : null,
     }));
     const mode = (() => {
       try {
@@ -162,6 +163,75 @@ async function run(browser, url, pageName, results) {
   await ctx.close();
 }
 
+// Cas réel : Magnificat de Bach (247 mesures écrites, 30 silences multiples
+// repliés). La carte compacte du suivi n'a que les 204 mesures gravées ; la
+// carte indexée doit rendre le total réel et l'ordinal de la mesure affichée.
+async function runBachMxl(browser, url, results) {
+  const pageName = 'index.html';
+  const { page, ctx, errors } = await L.newPage(browser, url, { pageName });
+  try {
+    await L.waitReady(page);
+    await L.importFile(page, L.FILES.bachMxl);
+    await L.waitFirstSvg(page, 120000);
+    await L.waitBackgroundLoaded(page, 120000);
+    await page.waitForTimeout(300);
+
+    const first = await state(page);
+    const indexed = first.movements.map((m) => m.indexed);
+    L.record(results, '16. bachMxl : total réel de mesures, pas la carte compacte', pageName,
+      first.movements.length === 1 && indexed[0] === 247 &&
+        first.measureTotal === 247 && first.text === '1/247' ? 'OK' : 'ÉCHEC',
+      `texte « ${first.text} », cartes ${JSON.stringify(first.movements)}`);
+
+    // Un seul mouvement : le choix du mode n'a pas lieu d'être.
+    await page.click('#page-number');
+    const box = await boxState(page);
+    L.record(results, '16. bachMxl : choix du mode masqué (un seul mouvement)', pageName,
+      box.modesDisplay === 'none' && box.movementDisplay === 'none' ? 'OK' : 'ÉCHEC',
+      `modes ${box.modesDisplay}, ligne ${box.movementDisplay}`);
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => document.getElementById('page-jump').classList.contains('hidden'),
+      null, { timeout: 10000 });
+
+    // Page 3 : la carte compacte y donnait un indice de mesures gravées, pas
+    // l'ordinal écrit de la première mesure du SVG.
+    await L.gotoPage(page, 3);
+    const info = await page.evaluate(() => {
+      const pageDiv = Array.from(document.querySelectorAll('#page-current .scroll-page'))
+        .find((d) => parseInt(d.dataset.page, 10) === window.displayedPage());
+      const svg = pageDiv?.querySelector('svg') || document.querySelector('#page-current .scroll-page svg');
+      const group = svg?.querySelector('g.measure[id]');
+      const id = group?.getAttribute('id') || '';
+      const match = /-m(\d+)$/.exec(id);
+      const el = document.getElementById('page-number');
+      const ordinal = match ? Number(match[1]) : null;
+      return {
+        page: window.displayedPage(),
+        id,
+        ordinal,
+        mapped: ordinal === null ? null : window.movements?.[0]?.pageByMeasure?.[ordinal],
+        measure: Number(el?.dataset.measure),
+        total: Number(el?.dataset.measureCount),
+        text: el?.textContent || '',
+      };
+    });
+    // Le SVG scoretk ne porte pas le numéro imprimé : l'id p0-mN donne
+    // l'ordinal écrit, et dans ce fichier le numéro MusicXML vaut ordinal + 1.
+    L.record(results, '16. bachMxl : la mesure affichée suit la première mesure de la page', pageName,
+      info.page === 3 && info.ordinal !== null && info.measure === info.ordinal + 1 &&
+        info.mapped === info.page && info.total === 247 ? 'OK' : 'ÉCHEC',
+      JSON.stringify(info));
+
+    const relevant = L.summarize(errors);
+    L.record(results, '6. Erreurs JS (bachMxl)', pageName,
+      relevant.length ? 'ÉCHEC' : 'OK', relevant.join(' | '));
+  } catch (e) {
+    L.record(results, '16. bachMxl : mesures', pageName, 'ÉCHEC',
+      'exception du test : ' + e.message);
+  }
+  await ctx.close();
+}
+
 (async () => {
   const results = [];
   if (!fs.existsSync(XML)) {
@@ -171,6 +241,9 @@ async function run(browser, url, pageName, results) {
     const browser = await L.launch();
     try {
       for (const pageName of PAGES) await run(browser, url, pageName, results);
+      if (fs.existsSync(L.FILES.bachMxl)) await runBachMxl(browser, url, results);
+      else L.record(results, '16. bachMxl : mesures', '-', 'SAUTÉ',
+        `fixture absente : ${L.FILES.bachMxl}`);
     } catch (e) {
       console.log('ERREUR GÉNÉRALE', e.stack);
     }

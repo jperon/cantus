@@ -173,9 +173,13 @@ scoretkFrom = self.__musicaFormats?.scoretkFrom
 
 # --- Interface de rendu ------------------------------------------------------
 # Une seule interface pour les deux moteurs : load, setOptions, pageCount,
-# renderPage, relayout, pageOfElement (pages 1-basées ou null) et timemap
-# ({ids, pages}, pages 1-basées). `free` libère le handle scoretk ; le toolkit
-# Verovio est partagé par le Worker et n'a rien à libérer ici.
+# renderPage, relayout, pageOfElement (pages 1-basées ou null) et timemap.
+# `timemap` renvoie {ids, pages, measures} : `ids`/`pages` restent la liste
+# compacte des mesures qui ont du contenu (le suivi de lecture s'en sert) et
+# `measures` la liste {ordinal local 0-basé, page 1-basée} des mesures
+# effectivement gravées ; `buildPageIndex` en déduit la carte indexée complète.
+# `free` libère le handle scoretk ; le toolkit Verovio est partagé par le
+# Worker et n'a rien à libérer ici.
 
 class VerovioEngine
   constructor: (@tk) -> @name = "verovio"
@@ -195,7 +199,9 @@ class VerovioEngine
       throw new Error "Verovio n'a produit aucun timemap"
     ids = []
     pages = []
+    entries = []
     seen = new Set()
+    ordinals = []
     for entry in timemap
       continue unless entry?.measureOn?
       id = String entry.measureOn
@@ -205,7 +211,20 @@ class VerovioEngine
       ids.push id
       page = @tk.getPageWithElement id
       pages.push if page > 0 then page else null
-    {ids, pages}
+      match = /-m(\d+)$/.exec base
+      continue unless match? and page > 0
+      ordinal = parseInt match[1], 10
+      ordinals.push ordinal
+      entries.push {ordinal, page}
+    # `ensureMeasureIds` numérote les mesures du FICHIER (p0-m37) : l'ordinal
+    # est global, les mesures du mouvement commencent à `measureStart`. Une
+    # mesure repliée (multi-repos) n'a pas d'entrée : elle hérite ensuite de la
+    # page précédente.
+    baseOrdinal = measureStart
+    if measureStart > 0 and ordinals.length > 0 and Math.min(ordinals...) < measureStart
+      baseOrdinal = 0
+    measures = ({ordinal: entry.ordinal - baseOrdinal, page: entry.page} for entry in entries)
+    {ids, pages, measures}
   free: -> null
 
 class ScoretkEngine
@@ -240,15 +259,27 @@ class ScoretkEngine
     return null unless page?
     page + 1  # 0-basé côté scoretk
   # scoretk n'a pas de renderToTimemap : la layout JSON porte les ids de note
-  # (m{n}-s…), dont on tire l'ordinal de mesure, et la page de chaque note.
-  # pageOfElement fait la jointure id -> page demandée par le suivi.
+  # (m{n}-s…), dont on tire l'ordinal de mesure, la page de chaque note, et les
+  # mesures gravées (même sans note : silence, mesure vide). `measures` sert à
+  # la carte indexée par ordinal, `ids`/`pages` restent la liste compacte du
+  # suivi. pageOfElement fait la jointure id -> page demandée par le suivi.
   timemap: (measureStart = 0) ->
-    return {ids: [], pages: []} unless @handle?
+    return {ids: [], pages: [], measures: []} unless @handle?
     layouts = JSON.parse @handle.layout()
     layouts = [layouts] unless Array.isArray layouts
     entries = []
+    measures = []
     seen = new Set()
+    seenMeasures = new Set()
     for layout, pageIndex in layouts
+      page = Number layout.page  # 0-basé dans la layout JSON
+      page = pageIndex unless isFinite page
+      for measure in (layout.measures ? [])
+        ordinal = Number measure.ordinal
+        continue unless isFinite(ordinal) and ordinal >= 0
+        continue if seenMeasures.has ordinal
+        seenMeasures.add ordinal
+        measures.push {ordinal, page: page + 1}
       for note in (layout.notes ? [])
         match = /^m(\d+)-/.exec String(note.id ? "")
         continue unless match
@@ -258,13 +289,18 @@ class ScoretkEngine
         id = "p0-m#{ordinal + measureStart}"
         continue if seen.has id
         seen.add id
-        page = Number note.page  # 0-basé dans la layout JSON
-        page = pageIndex unless isFinite(page)
+        notePage = Number note.page  # 0-basé dans la layout JSON
+        notePage = page unless isFinite(notePage)
         resolved = @pageOfElement note.id  # 1-basé dans l'interface du moteur
-        page = resolved - 1 if resolved?
-        entries.push {ordinal, id, page: page + 1}
+        notePage = resolved - 1 if resolved?
+        entries.push {ordinal, id, page: notePage + 1}
     entries.sort (a, b) -> a.ordinal - b.ordinal
-    {ids: (entry.id for entry in entries), pages: (entry.page for entry in entries)}
+    measures.sort (a, b) -> a.ordinal - b.ordinal
+    {
+      ids: (entry.id for entry in entries)
+      pages: (entry.page for entry in entries)
+      measures
+    }
   free: ->
     @handle?.free()
     @handle = null
@@ -396,13 +432,18 @@ loadMovement = (movementId, xmlString, pageWidth, pageHeight, scale = 40, textSi
   mv.loadToken = loadToken
   # Pont mesure écrite -> page : `timemap()` de l'interface de rendu, construit
   # ici, sur le mouvement (indices locaux), une fois pour toutes.
+  # `pageByWrittenIndex` est la carte compacte du suivi (une entrée par mesure
+  # gravée) ; `pageByMeasure` est indexée par ordinal de mesure écrite et sert
+  # à l'indicateur et au saut (voir buildPageIndex).
   try
     pageIndex = buildPageIndex movementId, mv
     mv.pageByWrittenIndex = pageIndex.pages
     mv.verovioIdByWrittenIndex = pageIndex.ids
+    mv.pageByMeasure = pageIndex.pageByMeasure
   catch err
     mv.pageByWrittenIndex = []
     mv.verovioIdByWrittenIndex = []
+    mv.pageByMeasure = []
     console.warn "Pont mesure→page indisponible (mouvement #{movementId}) : #{err.message or err}"
   movements[movementId] = mv
   # Les données de lecture dépendent du contenu chargé : recharger invalide
@@ -421,6 +462,9 @@ loadMovement = (movementId, xmlString, pageWidth, pageHeight, scale = 40, textSi
     # Pont mesure écrite (indice local 0-basé) -> page locale 1-basée, pour
     # l'indicateur et le saut de mesure. Tableau vide si le pont a échoué.
     pageByWrittenIndex: mv.pageByWrittenIndex ? []
+    # Carte indexée par ordinal de mesure écrite (longueur = mesures du
+    # mouvement, trous comblés) : c'est elle qui donne l'indicateur et le saut.
+    pageByMeasure: mv.pageByMeasure ? []
   }
   if pushed > 0
     for page in [1..pushed]
@@ -762,16 +806,50 @@ countWrittenMeasures = (xml) ->
 # Liste [index écrit local -> page] pour un mouvement. `measureOn` donne
 # l'ordre d'exécution ; les copies « -rendN » sont ramenées à leur première
 # occurrence. Verovio ne rend PAS les mesures repliées dans un multi-repos :
-# `ids` contient donc leurs xmlId dans l'ordre du XML, mais pas une entrée par
-# mesure écrite. La correspondance avec la timeline se fait par xmlId, jamais
-# par position. En cas d'écart avec le XML du mouvement, on journalise.
+# `ids`/`pages` ne contient donc pas une entrée par mesure écrite ; c'est la
+# carte compacte utilisée par le suivi de lecture (indexée par entrée du
+# timemap, pas par ordinal). `measures` de la carte indexée garde l'ordinal de
+# chaque mesure gravée, et `buildMeasureMap` comble les mesures sans entrée.
+# Les mesures restées sans page dans la carte indexée sont signalées.
 buildPageIndex = (movementId, mv) ->
-  {ids, pages} = engine.timemap(mv.measureStart ? 0)
+  {ids, pages, measures} = engine.timemap(mv.measureStart ? 0)
   written = countWrittenMeasures mv.xml
-  if written > 0 and pages.length isnt written
-    console.warn "Pont mesure→page incohérent (mouvement #{movementId}) : " +
-      "#{pages.length} mesure(s) au timemap, #{written} mesure(s) écrite(s)"
-  {pages, ids}
+  pageByMeasure = buildMeasureMap measures, written
+  # Un multi-repos replié n'a pas d'entrée au timemap : l'écart entre la carte
+  # compacte (`pages`) et le nombre de mesures écrites est normal. On ne
+  # signale que les mesures restées sans page dans la carte indexée.
+  unresolved = 0
+  unresolved += 1 for page in pageByMeasure when not page?
+  if unresolved > 0
+    console.warn "Pont mesure→page incomplet (mouvement #{movementId}) : " +
+      "#{unresolved} mesure(s) sans page, #{pages.length} gravée(s) / #{written} écrite(s)"
+  {pages, ids, pageByMeasure}
+
+# Carte indexée par ordinal de mesure écrite (0-basé), de la longueur du
+# mouvement. Une mesure absente du timemap — silence multiple replié, mesure
+# sans élément gravé — hérite de la page de la dernière mesure connue
+# précédente : un multi-repos reste sur la page de son début. Les mesures
+# d'avant la première entrée restent null (page inconnue).
+buildMeasureMap = (measures, written) ->
+  pageByOrdinal = {}
+  for entry in measures ? []
+    ordinal = Number entry?.ordinal
+    page = Number entry?.page
+    continue unless isFinite(ordinal) and ordinal >= 0
+    continue unless isFinite(page) and page >= 1
+    pageByOrdinal[ordinal] = page unless pageByOrdinal[ordinal]?
+  count = Number written
+  count = 0 unless isFinite(count) and count > 0
+  unless count > 0
+    for own ordinal of pageByOrdinal
+      count = Math.max count, Number(ordinal) + 1
+  pageByMeasure = []
+  previous = null
+  for i in [0...count]
+    page = pageByOrdinal[i]
+    previous = page if page?
+    pageByMeasure[i] = previous
+  pageByMeasure
 
 # --- Données de lecture (MIDI + timeline scoretk) ---------------------------
 

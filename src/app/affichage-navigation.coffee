@@ -93,7 +93,11 @@ toggleCommandMenu = ->
 # mesure→page manque (gabc carré, pont indisponible), la boîte revient au saut
 # de page.
 measurePages = (movementIndex) ->
-  pages = movements[movementIndex]?.pageByWrittenIndex
+  movement = movements[movementIndex]
+  # `pageByMeasure` est indexée par ordinal de mesure écrite (trous comblés) ;
+  # `pageByWrittenIndex` n'est que la carte compacte du suivi de lecture.
+  pages = movement?.pageByMeasure
+  pages = movement?.pageByWrittenIndex unless Array.isArray(pages) and pages.length > 0
   if Array.isArray(pages) and pages.length > 0 then pages else null
 
 knownMeasureTotal = (mode, movementIndex) ->
