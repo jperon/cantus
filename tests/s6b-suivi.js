@@ -19,8 +19,14 @@ async function runPage(browser, url, pageName, results) {
   // condensation Verovio retire les portées vides système par système.
   // Verovio imbrique un <svg> dans le <svg> de page : ne compter que le SVG
   // de page extérieur, dont querySelectorAll voit déjà les systèmes internes.
+  // Structure propre au moteur : Verovio imbrique les portées dans chaque
+  // <g class="measure">, scoretk écrit un <g class="staff"> par partie
+  // directement sous le système. Compter le premier quand il existe, sinon
+  // les portées de la première mesure (Verovio).
   const systemStaffCounts = (page) => page.evaluate(() => [...document.querySelectorAll('#page-current .scroll-page > svg')]
     .flatMap((svg) => [...svg.querySelectorAll('g.system')].map((system) => {
+      const direct = system.querySelectorAll(':scope > g.staff').length;
+      if (direct > 0) return direct;
       const measure = system.querySelector('g.measure');
       return measure ? measure.querySelectorAll('g.staff').length : 0;
     })));
@@ -558,6 +564,8 @@ async function runPage(browser, url, pageName, results) {
             const counts = pages.flatMap((div) => {
               const svg = div.querySelector('svg');
               return svg ? [...svg.querySelectorAll('g.system')].map((system) => {
+                const direct = system.querySelectorAll(':scope > g.staff').length;
+                if (direct > 0) return direct;
                 const measure = system.querySelector('g.measure');
                 return measure ? measure.querySelectorAll('g.staff').length : 0;
               }) : [];
