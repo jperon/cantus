@@ -336,6 +336,14 @@ setupCommandBar = ->
 
   window.addEventListener "resize", -> updateCommandBarSpace()
 
+# Tolérance (px) sur le haut du slot en mode vertical. Le défilement est
+# arrondi au pixel et les pages d'un moteur peuvent avoir des hauteurs
+# fractionnaires (scoretk) : une page amenée en haut peut laisser le bas de la
+# précédente à moins d'un pixel sous le haut du slot. Ce reste n'est pas visible
+# et ne doit pas faire croire que la page précédente est encore affichée
+# (sinon la cale de lecture vise la mauvaise page).
+PAGE_TOP_TOLERANCE = 1
+
 # Page shown in the indicator: in vertical mode, the page containing the top of
 # the visible area (at the very end, the last rendered page: it may be shorter
 # than the viewport). This is the single notion of "displayed page" shared by
@@ -356,7 +364,7 @@ displayedPage = ->
     slotTop = slot.getBoundingClientRect().top
     page = firstPage
     for div in pages
-      if div.getBoundingClientRect().bottom > slotTop
+      if div.getBoundingClientRect().bottom > slotTop + PAGE_TOP_TOLERANCE
         page = parseInt div.dataset.page
         break
     page
