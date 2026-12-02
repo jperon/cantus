@@ -132,8 +132,8 @@ self.addEventListener 'fetch', (event) ->
     # Cache first for static assets
     event.respondWith cacheFirst request
   else if isNavigationRequest request
-    # Network first for navigation (to get latest versions)
-    event.respondWith networkFirst request
+    # Navigation : index.html d'abord depuis le cache (voir navigationFromCache)
+    event.respondWith navigationFromCache request
   else
     # Stale while revalidate for dynamic resources
     event.respondWith staleWhileRevalidate request
@@ -269,22 +269,23 @@ cacheFirst = (request) ->
     await cache.put request, response.clone()
   response
 
-# Network First for navigation
-networkFirst = (request) ->
-  cache = await caches.open DYNAMIC_CACHE
+# Navigation : on sert index.html depuis STATIC_CACHE, sans attendre le réseau.
+# La page est précachée à l'installation et les mises à jour passent par un
+# nouveau service worker (SKIP_WAITING proposé par demarrage.coffee) : interroger
+# le réseau d'abord ne ferait que retarder l'ouverture en cas de lie-fi, et
+# risquerait de mélanger un index.html neuf avec des .js encore anciens.
+# Les paramètres de l'URL (?file=…, ?shared=…) restent ceux du navigateur :
+# integration.coffee les lit dans window.location.search, indépendamment de la
+# réponse servie ici.
+navigationFromCache = (request) ->
+  cache = await caches.open STATIC_CACHE
+  # Même Request qu'à l'installation : résolue relativement à l'emplacement du
+  # service worker, donc correcte sous GitHub Pages (/cantus/) comme en racine.
+  cached = await cache.match new Request('./index.html', cache: 'reload')
+  return cached if cached
 
-  try
-    response = await fetch request
-    if response.ok
-      responseClone = response.clone()
-      await cache.put request, responseClone
-    return response
-  catch error
-    # networkFirst ne sert que la navigation : en dernier recours, la page
-    # d'accueil précachée dans STATIC_CACHE permet le premier lancement hors ligne.
-    cached = (await caches.match request) or (await caches.match './index.html')
-    return cached if cached
-    throw error
+  # Premier lancement : rien en cache, on va au réseau.
+  fetch request
 
 # Stale While Revalidate for dynamic resources
 staleWhileRevalidate = (request) ->
