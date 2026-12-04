@@ -128,6 +128,132 @@ async function checkAll(page, results, label, pageName, expectedTotal) {
   return { total, presses };
 }
 
+// Configuration dense pour le défilement vertical en mode horizontal : le
+// système rendu est plus haut que la zone de lecture (zoom 40, fenêtre basse),
+// sans dépendre d'un système à plusieurs portées dans une grande fenêtre.
+const DENSE_VIEWPORT = { width: 1000, height: 180 };
+const DENSE_ZOOM = 40;
+
+async function denseScrollState(page) {
+  return page.evaluate(() => {
+    const slot = document.getElementById('page-current');
+    const max = slot.scrollHeight - slot.clientHeight;
+    return {
+      page: window.displayedPage(),
+      top: Math.round(slot.scrollTop),
+      max,
+      ratio: max > 0 ? slot.scrollTop / max : 0,
+    };
+  });
+}
+
+// Glissement vertical à la souris dans la zone de tap gauche. deltaY > 0
+// pousse le contenu vers le haut (scrollTop augmente). Les coordonnées sont
+// prises dans le slot, pas dans la fenêtre : la barre du bas réduit sa hauteur.
+async function dragVertically(page, deltaY) {
+  const g = await page.evaluate(() => {
+    const rect = document.getElementById('page-current').getBoundingClientRect();
+    return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+  });
+  const x = g.left + g.width * 0.1;
+  const startY = g.top + g.height * 0.6;
+  const endY = Math.max(g.top + 4, Math.min(g.top + g.height - 4, startY - deltaY));
+  await page.mouse.move(x, startY);
+  await page.mouse.down();
+  await page.mouse.move(x, endY, { steps: 10 });
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+}
+
+async function runDenseScrollCase(browser, url, pageName, results) {
+  const ctx = await browser.newContext({ viewport: DENSE_VIEWPORT });
+  await L.forceLanguage(ctx);
+  await ctx.addInitScript((zoom) => {
+    try {
+      const settings = JSON.parse(localStorage.getItem('musica-settings') || '{}');
+      settings.zoom = zoom;
+      settings.layout = 'horizontal';
+      localStorage.setItem('musica-settings', JSON.stringify(settings));
+    } catch (e) { /* stockage absent */ }
+  }, DENSE_ZOOM);
+  const { page, errors } = await L.newPage(browser, url, {
+    pageName, context: ctx, viewport: DENSE_VIEWPORT,
+  });
+  try {
+    await L.waitReady(page);
+    await L.importFile(page, L.FILES.byrdMscz);
+    await waitRendered(page);
+
+    const start = await denseScrollState(page);
+    if ((await mode(page)) !== 'horizontal' || start.max <= 8) {
+      L.record(results, '10. Glissement vertical en horizontal : contenu plus haut que la fenêtre', pageName,
+        'ÉCHEC', `mode ${await mode(page)}, dépassement ${start.max} px`);
+      return;
+    }
+
+    // Le geste sur la zone de tap doit faire défiler le slot, pas changer de
+    // page : un appui sans déplacement reste un changement de page.
+    await dragVertically(page, start.max * 0.6);
+    const dragged = await denseScrollState(page);
+    L.record(results, '10. Glissement vertical sur la zone de tap : la vue défile sans changer de page', pageName,
+      dragged.top > start.top + 8 && dragged.page === start.page ? 'OK' : 'ÉCHEC',
+      `page ${start.page} -> ${dragged.page}, scrollTop ${start.top} -> ${dragged.top} / ${dragged.max}`);
+
+    // Deux appuis à droite : la page affichée ne change qu'à la deuxième
+    // demi-page. Le décalage obtenu au geste doit être conservé.
+    const next = dragged.page + 1;
+    const g = await page.evaluate(() => {
+      const rect = document.getElementById('page-current').getBoundingClientRect();
+      return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+    });
+    const tapX = g.left + g.width * 0.9;
+    const tapY = g.top + g.height * 0.5;
+    await page.mouse.click(tapX, tapY);
+    await page.waitForTimeout(500);
+    await page.mouse.click(tapX, tapY);
+    let changed = true;
+    try {
+      await L.waitPage(page, next, 30000);
+    } catch (e) {
+      changed = false;
+    }
+    await page.waitForTimeout(600);
+    const afterNext = await denseScrollState(page);
+    L.record(results, '10. Changement de page après un glissement vertical : le décalage est conservé', pageName,
+      changed && afterNext.ratio > 0.05 && Math.abs(afterNext.ratio - dragged.ratio) < 0.12 ? 'OK' : 'ÉCHEC',
+      `page ${dragged.page} -> ${afterNext.page} (attendu ${next}), ` +
+      `ratio ${dragged.ratio.toFixed(3)} -> ${afterNext.ratio.toFixed(3)}`);
+
+    // Saut de page (setScrollPos) après un nouveau geste : la position capturée
+    // doit être celle du geste, pas celle du changement de page précédent.
+    const targetTop = Math.round(afterNext.max * 0.25);
+    await dragVertically(page, targetTop - afterNext.top);
+    const redragged = await denseScrollState(page);
+    const jump = redragged.page + 1;
+    L.record(results, '10. Saut de page après un glissement vertical : le décalage du geste est capturé', pageName,
+      redragged.top > 0 && Math.abs(redragged.ratio - afterNext.ratio) > 0.12 ? 'OK' : 'ÉCHEC',
+      `geste : ratio ${afterNext.ratio.toFixed(3)} -> ${redragged.ratio.toFixed(3)}`);
+    await L.gotoPage(page, jump);
+    let jumped = true;
+    try {
+      await L.waitPage(page, jump, 30000);
+    } catch (e) {
+      jumped = false;
+    }
+    await page.waitForTimeout(600);
+    const afterJump = await denseScrollState(page);
+    L.record(results, '10. Saut de page après un glissement vertical : le décalage est conservé', pageName,
+      jumped && afterJump.ratio > 0.05 && Math.abs(afterJump.ratio - redragged.ratio) < 0.12 ? 'OK' : 'ÉCHEC',
+      `page ${redragged.page} -> ${afterJump.page} (attendu ${jump}), ` +
+      `ratio ${redragged.ratio.toFixed(3)} -> ${afterJump.ratio.toFixed(3)}`);
+  } finally {
+    await ctx.close();
+  }
+  const relevant = L.summarize(errors);
+  L.record(results, '6. Erreurs JS (défilement vertical horizontal)', pageName,
+    relevant.length ? 'ÉCHEC' : 'OK', relevant.join(' | '));
+}
+
 async function runPage(browser, url, pageName, results) {
   const { ctx, page, errors } = await openWithZoom(browser, url, pageName);
   try {
@@ -304,6 +430,10 @@ async function runPage(browser, url, pageName, results) {
     L.record(results, '10. Fichier vertical ensuite : deux systèmes ou plus par page', pageName,
       verticalOk ? 'OK' : 'ÉCHEC',
       `mode ${verticalMode}, ${firstPageSystems} système(s) sur la page 1 (Telemann 1200×800, zoom 40)`);
+
+    // Cas dense, dans son propre contexte : le zoom et la petite fenêtre
+    // rendent le système plus haut que la zone de lecture.
+    await runDenseScrollCase(browser, url, pageName, results);
 
     const relevant = L.summarize(errors);
     L.record(results, '6. Erreurs JS (mode horizontal)', pageName,

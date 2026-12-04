@@ -327,14 +327,88 @@ setupCommandBar = ->
       closePageJump()
 
   # Touche au centre de la partition : masquer / afficher la barre. Les zones
-  # gauche et droite (#tap-left, #tap-right) gardent le changement de page.
+  # gauche et droite (#tap-left, #tap-right, transparentes aux événements)
+  # gardent le changement de page. Leur largeur vient du réglage « Zone de
+  # tap » : elle est lue sur l'élément, déjà dimensionné par applyTapSize.
+  tapZoneFraction = ->
+    container = $("score-container")
+    zone = $("tap-left")
+    ratio = if container and zone and container.clientWidth > 0
+      zone.offsetWidth / container.clientWidth
+    else
+      0.3
+    if ratio > 0 and ratio < 0.5 then ratio else 0.3
+
   $("page-current")?.addEventListener "click", (e) ->
     return unless fileLoaded
-    width = window.innerWidth
-    return if e.clientX < width * 0.3 or e.clientX > width * 0.7
-    toggleCommandBar()
+    # Un glissement à la souris ne doit pas changer de page au relâchement.
+    if slotDrag.suppressClick
+      slotDrag.suppressClick = false
+      return
+    rect = $("page-current").getBoundingClientRect()
+    ratio = (e.clientX - rect.left) / rect.width
+    zone = tapZoneFraction()
+    if ratio < zone
+      goPrev()
+    else if ratio > 1 - zone
+      goNext()
+    else
+      toggleCommandBar()
 
   window.addEventListener "resize", -> updateCommandBarSpace()
+
+# --- Défilement vertical à la souris (mode horizontal) ---------------------
+# Le toucher et la molette atteignent le slot nativement : les zones de tap ne
+# captent plus les événements (voir #tap-left/#tap-right dans styles.css). La
+# souris, elle, ne fait pas défiler un élément par glissement : on le fait ici.
+# Un appui sans déplacement reste un clic de navigation ; un glissement
+# au-delà du seuil fait défiler #page-current et neutralise le clic final.
+SLOT_DRAG_THRESHOLD = 6
+slotDrag =
+  tracking: false
+  dragging: false
+  suppressClick: false
+  startX: 0
+  startY: 0
+  lastY: 0
+
+$("page-current")?.addEventListener "pointerdown", (e) ->
+  slotDrag.suppressClick = false
+  return unless scrollMode isnt "vertical"
+  return unless e.pointerType is "mouse" and (not e.button? or e.button is 0)
+  slotDrag.tracking = true
+  slotDrag.dragging = false
+  slotDrag.startX = e.clientX
+  slotDrag.startY = e.clientY
+  slotDrag.lastY = e.clientY
+  $("page-current").setPointerCapture? e.pointerId
+
+$("page-current")?.addEventListener "pointermove", (e) ->
+  return unless slotDrag.tracking
+  unless slotDrag.dragging
+    dx = e.clientX - slotDrag.startX
+    dy = e.clientY - slotDrag.startY
+    return unless Math.abs(dy) > SLOT_DRAG_THRESHOLD and Math.abs(dy) > Math.abs(dx)
+    slotDrag.dragging = true
+  e.preventDefault()
+  step = e.clientY - slotDrag.lastY
+  slotDrag.lastY = e.clientY
+  $("page-current").scrollTop -= step
+  manualScrollAt = Date.now()
+  applyVerticalAlignment()
+
+finishSlotDrag = (e) ->
+  return unless slotDrag.tracking
+  wasDragging = slotDrag.dragging
+  slotDrag.tracking = false
+  slotDrag.dragging = false
+  slotDrag.suppressClick = wasDragging
+  slot = $("page-current")
+  if slot?.hasPointerCapture? e.pointerId
+    slot.releasePointerCapture e.pointerId
+
+$("page-current")?.addEventListener "pointerup", finishSlotDrag
+$("page-current")?.addEventListener "pointercancel", finishSlotDrag
 
 # Tolérance (px) sur le haut du slot en mode vertical. Le défilement est
 # arrondi au pixel et les pages d'un moteur peuvent avoir des hauteurs
@@ -448,6 +522,9 @@ displayView = ->
   bottomPage = topPage + 1
   offset = (scrollPos % 2) * 50
   vertical = scrollMode is "vertical"
+  # Les zones de tap laissent passer le défilement natif en horizontal
+  # (styles.css) ; en vertical elles gardent leur comportement d'origine.
+  document.body.classList.toggle "scroll-horizontal", not vertical
 
   # Pages to show: the current system (and the next one if any) horizontally,
   # up to 10 pages of systems vertically
@@ -584,6 +661,7 @@ applyVerticalAlignment = ->
 
 captureVerticalScroll = ->
   slot = $("page-current")
+  return unless slot
   maxScroll = slot.scrollHeight - slot.clientHeight
   if maxScroll > 0
     verticalScrollRatio = slot.scrollTop / maxScroll
@@ -640,6 +718,9 @@ refreshRenderedWindow = ->
     topPage = Math.floor(scrollPos / 2) + 1
     wanted = if topPage + 1 <= pageCount then [topPage, topPage + 1] else [topPage]
     return if wanted.length is rendered.length and wanted.every (p) -> p in rendered
+    # Le rendu va remplacer les pages : mémoriser le décalage vertical courant,
+    # sinon refreshVerticalLayout rétablirait un ratio plus ancien.
+    captureVerticalScroll()
     displayView()
     prefetch()
     return
@@ -730,6 +811,11 @@ findLastCompleteSvg = ->
 
 # Set horizontal position and refresh the view
 setScrollPos = (pos) ->
+  # Tous les changements de page horizontaux passent par ici (boutons, saut,
+  # mouvements, suivi de lecture) : capturer avant de remplacer les pages, sinon
+  # le décalage vertical du geste serait perdu par les sauts qui ne passent pas
+  # par goNext/goPrev.
+  captureVerticalScroll() if scrollMode isnt "vertical"
   scrollPos = pos
   # In vertical mode the jump must also move the scroll to the target page
   pendingPageScroll = Math.floor(scrollPos / 2) + 1

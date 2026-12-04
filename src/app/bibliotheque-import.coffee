@@ -335,6 +335,9 @@ startApp = ->
 
 # Navigation by tap
 setupNavigation = ->
+  # En horizontal, les zones de tap sont transparentes aux événements et le
+  # clic est traité sur #page-current (voir affichage-navigation.coffee). En
+  # vertical, elles gardent leur gestionnaire et leur comportement d'origine.
   $("tap-left").addEventListener "click", (e) ->
     e.preventDefault()
     goPrev()

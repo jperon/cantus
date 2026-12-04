@@ -142,6 +142,15 @@ html, body {
   z-index: 10;
 }
 
+/* En horizontal, les zones de tap sont transparentes : le geste vertical doit
+   atteindre le slot pour le défilement natif (toucher, molette). Le clic est
+   alors traité sur #page-current, qui lit leur largeur pour délimiter les
+   zones. En vertical, elles gardent leur comportement d'origine. */
+body.scroll-horizontal #tap-left,
+body.scroll-horizontal #tap-right {
+  pointer-events: none;
+}
+
 #tap-left {
   left: 0;
   width: 30%;
