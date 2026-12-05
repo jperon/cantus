@@ -4,6 +4,15 @@
 # Variable JOBS : nombre de scénarios lancés en parallèle (défaut 1 = série).
 # Variable LOAD_MAX : avant chaque scénario, attendre que la charge sur 1 min
 # par cœur repasse sous ce seuil (défaut 2.5 ; 0 = pas d'attente).
+# Variable CANTUS_TEST_ONLY : motif JS (insensible à la casse) ciblant les
+# libellés d'assertions. Les autres assertions sont comptées SAUTÉ. Quand un
+# scénario enchaîne des étapes dépendantes, le filtre porte sur le bloc de plus
+# haut niveau : les blocs sans libellé correspondant ne sont pas exécutés.
+# Ex. CANTUS_TEST_ONLY='Taille de voix' tests/run.sh s3-settings.js
+# Variable CANTUS_TEST_PAGES : pages à tester, séparées par des virgules
+# (défaut index.html,spa.html). Ex. CANTUS_TEST_PAGES=index.html
+# Variable CANTUS_TEST_NOBUILD=1 : ne pas reconstruire dist/ ; erreur claire
+# si la page demandée est absente de dist/.
 set -u
 cd "$(dirname "$0")/.."
 
@@ -18,8 +27,13 @@ export CHROMIUM
 
 JOBS=${JOBS:-1}
 LOAD_MAX=${LOAD_MAX:-2.5}
+NOBUILD=${CANTUS_TEST_NOBUILD:-0}
 if ! [[ $JOBS =~ ^[1-9][0-9]*$ ]]; then
   echo "JOBS doit être un entier >= 1 (reçu : « $JOBS »)" >&2
+  exit 2
+fi
+if [ "$NOBUILD" != 0 ] && [ "$NOBUILD" != 1 ]; then
+  echo "CANTUS_TEST_NOBUILD doit valoir 0 ou 1 (reçu : « $NOBUILD »)" >&2
   exit 2
 fi
 
@@ -51,10 +65,25 @@ if [ "$status" -ne 0 ]; then
   exit "$status"
 fi
 
-echo "== Build normal =="
-"$NODE" build.js || exit 1
-echo "== Build SPA =="
-"$NODE" build.js --spa || exit 1
+if [ "$NOBUILD" -eq 1 ]; then
+  echo "== Build ignoré (CANTUS_TEST_NOBUILD=1) =="
+  # Le serveur de tests sert dist/ tel quel : vérifier les pages demandées
+  # avant de lancer les scénarios, pour ne pas perdre une minute sur un 404.
+  IFS=, read -ra wanted_pages <<< "${CANTUS_TEST_PAGES:-index.html,spa.html}"
+  for page in "${wanted_pages[@]}"; do
+    page=${page//[[:space:]]/}
+    [ -n "$page" ] || continue
+    if [ ! -f "dist/$page" ]; then
+      echo "CANTUS_TEST_NOBUILD=1 : dist/$page absent ; lancer tests/run.sh sans cette variable pour construire dist/." >&2
+      exit 2
+    fi
+  done
+else
+  echo "== Build normal =="
+  "$NODE" build.js || exit 1
+  echo "== Build SPA =="
+  "$NODE" build.js --spa || exit 1
+fi
 
 if [ "$#" -eq 0 ]; then
   set -- s1-import.js s2-folder.js s3-settings.js s4-offline.js s5-nopkg.js \
