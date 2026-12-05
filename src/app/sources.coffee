@@ -35,9 +35,10 @@ sourceDe = (source) ->
     includes: source?.includes
   }
 
-# Vue classique d'un gabc : le texte est réécrit avant conversion (accords
+# Vue classique d'un gabc : le texte est réécrit avant gravure (accords
 # [alt:] et transposition visuelle). Le format d'entrée est forcé à `gabc`,
-# quel que soit le nom du fichier converti en gabc (.mei, .musicxml…).
+# quel que soit le nom du fichier converti en gabc (.mei, .musicxml…), pour
+# que scoretk grave directement ce texte réécrit.
 sourceGabcClassique = (source) ->
   texte = decoderTexteGabc source
   texte = window.__musicaAccords.reecrireTexteGabc texte,
@@ -169,19 +170,20 @@ ensureSource = (index, token) ->
         sourceCache.set index, info
         info
 
-# scoretk grave la source d'origine : `measureRange` découpe les mouvements et
-# `excludeParts` masque les voix, sans réécrire la représentation. Seul reste
-# le gabc de la vue classique, dont le texte est réécrit avant conversion.
+# scoretk grave la source fournie par l'entrée : `measureRange` découpe les
+# mouvements et `excludeParts` masque les voix, sans réécrire la
+# représentation. Le gabc de la vue classique arrive ici avec son texte déjà
+# réécrit (accords [alt:] et transposition visuelle) et `from: "gabc"`, donc
+# il suit le même chemin que les autres sources, sans détour par MusicXML.
 sourceDirectePossible = (info) ->
-  return false unless info?.source?.bytes?
-  return false if info.gabc
-  true
+  info?.source?.bytes?
 
-# Document d'un mouvement : source d'origine + représentation + réglages.
+# Document d'un mouvement : source + représentation + réglages.
 # C'est la seule unité échangée avec le worker ; chaque moteur y prend ce qu'il
-# consomme. Quand scoretk grave la source, la représentation complète est tout
-# de même jointe (parties, mesures, tempo initial) : elle n'est pas découpée,
-# le découpage et les voix masquées passant par les options d'engravement.
+# consomme. Quand scoretk grave la source (y compris le gabc réécrit de la vue
+# classique), la représentation complète est tout de même jointe (parties,
+# mesures, tempo initial) : elle n'est pas découpée, le découpage et les voix
+# masquées passant par les options d'engravement.
 documentMouvement = (info, localIndex, sourceId, pageWidth, pageHeight, mode) ->
   # Verovio ne consomme jamais la source : sa vue garde le découpage et les
   # réglages écrits dans sa représentation, exactement comme avant.
@@ -247,8 +249,8 @@ appendSourceMovements = (index, info) ->
       measureStart: bounds[localIndex] ? 0
       measureEnd: bounds[localIndex + 1] ? null
     if gabc
-      # Vue classique d'un gabc : le mouvement suit le chemin MusicXML, mais
-      # garde son origine pour le bouton de bascule.
+      # Vue classique d'un gabc : le mouvement est gravé depuis la source
+      # réécrite, mais garde son origine pour le bouton de bascule.
       movement.gabc = true
     movements.push movement
   console.log "Source #{index + 1}/#{currentSources.length} : #{count} mouvement(s), #{movements.length} au total"

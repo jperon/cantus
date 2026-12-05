@@ -253,12 +253,12 @@ class ScoretkEngine
 
   setOptions: (options) -> @options = Object.assign {}, options
 
-  # scoretk consomme les octets d'origine (avec leur format et leurs includes)
-  # quand le document le permet : le découpage et le masquage des voix sont des
-  # options de gravure, non des réécritures de la représentation. Seul le gabc
-  # de la vue classique passe encore par la représentation (voir
-  # sourceDirectePossible côté page). Le handle est unique : libérer le
-  # précédent avant d'en créer un autre.
+  # scoretk consomme les octets fournis par l'entrée (avec leur format et
+  # leurs includes) quand le document le permet : le découpage et le masquage
+  # des voix sont des options de gravure, non des réécritures de la
+  # représentation. Le gabc de la vue classique arrive avec son texte réécrit
+  # et `from: "gabc"` (voir sourceDirectePossible côté page). Le handle est
+  # unique : libérer le précédent avant d'en créer un autre.
   load: (document) ->
     @handle?.free()
     @handle = null
@@ -900,8 +900,8 @@ registerSource = (sourceId, data) ->
   }
 
 # La timeline doit être calculée sur la même entrée que la gravure : un
-# changement de réglage qui force le chemin de la représentation (seul le gabc
-# de la vue classique) invalide les données de lecture déjà calculées.
+# changement de réglage qui force le chemin de la représentation (par exemple
+# un moteur Verovio) invalide les données de lecture déjà calculées.
 setSourceUseSource = (document) ->
   entry = sources[document.sourceId]
   return unless entry?
