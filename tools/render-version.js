@@ -33,6 +33,11 @@ const RENDER_SOURCES = [
   'src/app/pages-lecture.coffee',
   'src/app/reglages-voix.coffee',
   'src/app/gregorien.coffee',
+  // Source d'origine et représentation : un changement de l'une ou de l'autre
+  // change la gravure et les ids de suivi.
+  'src/app/sources.coffee',
+  'src/app/decoupage-xml.coffee',
+  'src/app/bibliotheque-import.coffee',
   'src/styles.css',
 ];
 
@@ -68,7 +73,9 @@ function renderVersion({
   // La version lisible du paquet aide au diagnostic ; l'empreinte distingue
   // deux builds du même numéro de version (correctif de gravure non publié).
   const label = version.replace(/[^A-Za-z0-9._-]/g, '_');
-  return `r1-${label}-${hash.digest('hex').slice(0, 16)}`;
+  // r2 : scoretk grave la source d'origine ; les pages r1 proviennent du
+  // détour par le MusicXML et ne doivent jamais être resservies.
+  return `r2-${label}-${hash.digest('hex').slice(0, 16)}`;
 }
 
 module.exports = { renderVersion, scoretkVersion, RENDER_SOURCES, DEFAULT_ENGINE_FILES };

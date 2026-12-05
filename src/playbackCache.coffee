@@ -33,11 +33,13 @@
 # et ne doit jamais être resservie.
 # v10 : les marqueurs dépendent du moteur de rendu (scoretk par défaut). Une
 # entrée v9 calculée pour Verovio visait une autre pagination et d'autres ids.
+# v11 : la timeline scoretk vient de la source d'origine gravée, et non du
+# MusicXML converti. Les ids de note d'une entrée v10 ne sont pas ceux du SVG.
 
 # IIFE : les modules inline partagent la portée globale. Sans cela, `cache`,
 # `get`, `set`… écraseraient ceux de svgCache.coffee (même page, scripts inline).
 do ->
-  CACHE_NAME = "musica-playback-cache-v10"
+  CACHE_NAME = "musica-playback-cache-v11"
   MAX_STORAGE_BYTES = 50 * 1024 * 1024  # 50 MB
 
   cache = null

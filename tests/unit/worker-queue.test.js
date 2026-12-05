@@ -25,6 +25,16 @@ const XML = `<?xml version="1.0" encoding="UTF-8"?>
   </part>
 </score-partwise>`;
 
+// Message tel que la page l'envoie : source d'origine et représentation sont
+// distinctes, même quand le fichier est déjà en MusicXML.
+const register = (sourceId) => ({
+  type: 'registerSource',
+  sourceId,
+  source: {bytes: new TextEncoder().encode(XML), from: 'musicxml'},
+  representation: XML,
+  useSource: true,
+});
+
 function loadWorker() {
   const file = path.join(__dirname, '..', '..', 'src', 'worker.coffee');
   const js = CoffeeScript.compile(fs.readFileSync(file, 'utf8'), { bare: true });
@@ -51,7 +61,7 @@ test('clearMovements puis registerSource avant ready : la source survit au flush
 
   // Rien n'est encore prêt : les deux messages partent en file, dans l'ordre.
   self.onmessage({ data: { type: 'clearMovements' } });
-  self.onmessage({ data: { type: 'registerSource', sourceId: 0, xml: XML } });
+  self.onmessage({ data: register(0) });
 
   // Le toolkit devient disponible : notifyReady rejoue la file. Si clearMovements
   // est rejoué après que registerSource a été appliqué tout de suite, la source
@@ -61,7 +71,7 @@ test('clearMovements puis registerSource avant ready : la source survit au flush
 
   const sources = hooks.getSources();
   assert.ok(sources[0], 'la source 0 doit encore être présente après le flush');
-  assert.strictEqual(sources[0].xml, XML);
+  assert.strictEqual(sources[0].representation, XML);
   assert.strictEqual(hooks.getPending().length, 0, 'la file doit être vidée');
   assert.ok(posted.some((msg) => msg.type === 'ready'), 'le message ready doit être posté');
 });
@@ -70,7 +80,7 @@ test('registerSource avant ready puis flush : source disponible, sans clearMovem
   const { worker, self } = loadWorker();
   const hooks = worker.__test;
 
-  self.onmessage({ data: { type: 'registerSource', sourceId: 1, xml: XML } });
+  self.onmessage({ data: register(1) });
   assert.strictEqual(hooks.getPending().length, 1);
 
   hooks.setToolkit({});
@@ -84,13 +94,13 @@ test('clearMovements keepSources : source et lecture conservées', () => {
   const hooks = worker.__test;
 
   hooks.setToolkit({});
-  self.onmessage({ data: { type: 'registerSource', sourceId: 0, xml: XML } });
+  self.onmessage({ data: register(0) });
   hooks.setSourcePlayback('0:expanded', { midi: 'AAA', timeline: { measures: [] } });
 
   self.onmessage({ data: { type: 'clearMovements', keepSources: true } });
 
   assert.ok(hooks.getSources()[0], 'la source doit survivre à un rechargement');
-  assert.strictEqual(hooks.getSources()[0].xml, XML);
+  assert.strictEqual(hooks.getSources()[0].representation, XML);
   assert.ok(hooks.getSourcePlayback()['0:expanded'],
     'le MIDI et la timeline scoretk doivent survivre à un rechargement');
 });
@@ -100,7 +110,7 @@ test('clearMovements sans keepSources : tout est vidé', () => {
   const hooks = worker.__test;
 
   hooks.setToolkit({});
-  self.onmessage({ data: { type: 'registerSource', sourceId: 0, xml: XML } });
+  self.onmessage({ data: register(0) });
   hooks.setSourcePlayback('0:expanded', { midi: 'AAA', timeline: { measures: [] } });
 
   self.onmessage({ data: { type: 'clearMovements' } });
