@@ -80,9 +80,9 @@ function loadCoffee(file, globals, params) {
   return mod.exports;
 }
 
-const SVG_NAME = 'musica-svg-cache-v6';
-const LEGACY = ['musica-svg-cache-v1', 'musica-svg-cache-v2', 'musica-svg-cache-v3', 'musica-svg-cache-v4', 'musica-svg-cache-v5'];
-const PLAYBACK_NAME = 'musica-playback-cache-v11';
+const SVG_NAME = 'musica-svg-cache-v7';
+const LEGACY = ['musica-svg-cache-v1', 'musica-svg-cache-v2', 'musica-svg-cache-v3', 'musica-svg-cache-v4', 'musica-svg-cache-v5', 'musica-svg-cache-v6'];
+const PLAYBACK_NAME = 'musica-playback-cache-v12';
 
 function loadPurge({ token = 'r1-0.1.0-abcdef0123456789', stored, localStorage, caches }) {
   const win = {
@@ -105,7 +105,7 @@ test('jeton : déterministe, version lisible, 16 hex', () => {
     const a = renderVersion(fx.options);
     const b = renderVersion(fx.options);
     assert.strictEqual(a, b, 'un moteur inchangé doit donner le même jeton');
-    assert.match(a, /^r2-0\.1\.0-[0-9a-f]{16}$/, a);
+    assert.match(a, /^r3-0\.1\.0-[0-9a-f]{16}$/, a);
   } finally {
     fs.rmSync(fx.root, { recursive: true, force: true });
   }
