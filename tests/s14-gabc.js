@@ -70,6 +70,35 @@ async function instrument(page) {
   });
 }
 
+// scoretk convertit le gabc en MusicXML mais n'engrave pas les <words> : le
+// SVG classique ne peut donc pas montrer les [alt:] écrits par l'application.
+// On vérifie le texte livré au moteur, à la frontière que l'application maîtrise.
+async function watchConvertedXml(page) {
+  await page.evaluate(() => {
+    window.__s14Xml = [];
+    window.__musicaWorker?.addEventListener('message', (e) => {
+      const data = e.data;
+      if (data?.type === 'scoretkConverted' && typeof data.xml === 'string') {
+        window.__s14Xml.push(data.xml);
+      }
+    });
+  });
+}
+
+async function convertedWords(page) {
+  return page.evaluate(() => {
+    const xml = (window.__s14Xml || []).slice(-1)[0] || '';
+    return [...xml.matchAll(/<words>([\s\S]*?)<\/words>/gi)].map((m) => m[1].trim());
+  });
+}
+
+async function waitConvertedWords(page, expected, timeout = 120000) {
+  await page.waitForFunction((words) => {
+    const xmls = window.__s14Xml || [];
+    return xmls.some((xml) => words.every((w) => xml.includes(`<words>${w}</words>`)));
+  }, expected, { timeout, polling: 200 });
+}
+
 async function openLibraryForTest(page) {
   await page.waitForTimeout(300);
   const visible = await page.evaluate(() =>
@@ -239,7 +268,7 @@ async function setTextSize(page, value) {
 }
 
 // Attend que la première syllabe de la vue courante atteigne la hauteur
-// voulue : le rechargement (mise en page grégorienne ou Verovio) est
+// voulue : le rechargement (mise en page grégorienne ou scoretk) est
 // asynchrone.
 async function waitLyricHeight(page, selector, test, height, timeout = 120000) {
   await page.waitForFunction(({ selector, test, height }) => {
@@ -272,27 +301,26 @@ async function squareTextMetrics(page) {
   });
 }
 
-// Même mesure dans la vue classique (MusicXML rendu par Verovio) : syllabe
-// dans g.verse, hauteur de portée donnée par les cinq lignes (path) de g.staff.
+// Même mesure dans la vue classique (MusicXML rendu par scoretk) : syllabe
+// vectorisée dans g.lyric (path.Lyrics), hauteur de portée donnée par les
+// cinq rect.StaffLines du premier g.staff musical.
 async function classicTextMetrics(page) {
   return page.evaluate(() => {
     const svg = document.querySelector('#page-current .scroll-page svg');
     if (!svg) return null;
-    const lyric = [...svg.querySelectorAll('g.verse g.syl text, g.verse text')]
-      .find((el) => /\S/.test(el.textContent));
-    const staff = svg.querySelector('g.staff');
+    const lyric = svg.querySelector('g.lyric');
+    const staff = [...svg.querySelectorAll('g.staff')]
+      .find((s) => s.querySelector('rect.StaffLines'));
     const ys = [];
     if (staff) {
-      for (const path of staff.children) {
-        if (path.tagName.toLowerCase() !== 'path' || !path.getAttribute('stroke')) continue;
-        const r = path.getBoundingClientRect();
+      for (const line of staff.querySelectorAll('rect.StaffLines')) {
+        const r = line.getBoundingClientRect();
         ys.push(r.top, r.bottom);
       }
     }
     return {
-      text: lyric?.textContent.trim() || '',
+      glyphs: lyric ? lyric.querySelectorAll('path.Lyrics').length : 0,
       lyricHeight: lyric ? Math.round(lyric.getBoundingClientRect().height * 100) / 100 : 0,
-      lyricFont: lyric ? parseFloat(getComputedStyle(lyric.querySelector('tspan[font-size]') || lyric).fontSize) || 0 : 0,
       staffHeight: ys.length >= 2
         ? Math.round((Math.max(...ys) - Math.min(...ys)) * 100) / 100 : 0,
     };
@@ -925,7 +953,7 @@ async function notationState(page) {
       staffs: slot.querySelectorAll('.scroll-page svg g.staff').length,
       staffLines: (() => {
         const staff = slot.querySelector('.scroll-page svg g.staff');
-        return staff ? [...staff.children].filter((el) => el.tagName === 'path').length : 0;
+        return staff ? staff.querySelectorAll('rect.StaffLines').length : 0;
       })(),
       text: [...slot.querySelectorAll('.scroll-page svg text')].map((el) => el.textContent).join(' '),
       chantLines: slot.querySelectorAll('.scroll-page svg g.chantLine').length,
@@ -1362,7 +1390,7 @@ async function runTextSizeGabc(browser, url, pageName, results) {
       throw new Error('paroles ou portée introuvables dans la vue classique');
     }
     await setTextSize(page, 150);
-    await waitLyricHeight(page, 'g.verse g.syl text', 'grew', c100.lyricHeight);
+    await waitLyricHeight(page, 'g.lyric', 'grew', c100.lyricHeight);
     await L.waitBackgroundLoaded(page, 60000);
     await page.waitForTimeout(400);
     const c150 = await classicTextMetrics(page);
@@ -1370,8 +1398,8 @@ async function runTextSizeGabc(browser, url, pageName, results) {
     L.record(results, '14. Taille du texte 150 % (vue classique) : paroles agrandies, portée inchangée', pageName,
       classicGrowth >= 1.35 && classicGrowth <= 1.65 &&
       Math.abs(c150.staffHeight - c100.staffHeight) <= 2 ? 'OK' : 'ÉCHEC',
-      `syllabe « ${c100.text} » ${c100.lyricHeight} → ${c150.lyricHeight} px (×${classicGrowth.toFixed(2)}), ` +
-      `police ${c100.lyricFont} → ${c150.lyricFont} px, portée ${c100.staffHeight} → ${c150.staffHeight} px`);
+      `syllabe ${c100.glyphs} glyphe(s) ${c100.lyricHeight} → ${c150.lyricHeight} px (×${classicGrowth.toFixed(2)}), ` +
+      `portée ${c100.staffHeight} → ${c150.staffHeight} px`);
 
     const relevant = L.summarize(errors);
     L.record(results, '6. Erreurs JS (taille du texte gabc)', pageName,
@@ -1795,13 +1823,15 @@ async function runScoretkFallback(browser, url, pageName, results) {
 }
 
 // Vue classique moderne : clef de sol sur cinq lignes et texte alternatif
-// ([alt:...]) rendu par Verovio quand scoretk émet des <words>.
+// ([alt:...]) écrit en <words> dans le MusicXML envoyé à scoretk (le moteur
+// n'engrave pas ces <words>).
 async function runModernClef(browser, url, pageName, results) {
   const { page, ctx, errors } = await L.newPage(browser, url, {
     pageName, viewport: { width: 500, height: 900 },
   });
   try {
     await L.waitReady(page);
+    await watchConvertedXml(page);
     await importGabc(page, ACCORD, 120000);
     await clickToggle(page);
     await waitNotationReady(page);
@@ -1809,9 +1839,11 @@ async function runModernClef(browser, url, pageName, results) {
     L.record(results, '14. Vue classique : clef moderne sur cinq lignes', pageName,
       state.view === 'classic' && state.staffs > 0 && state.staffLines === 5 ? 'OK' : 'ÉCHEC',
       `${state.staffs} portée(s), ${state.staffLines} ligne(s) de portée`);
-    L.record(results, '14. Vue classique : accord gabc [alt:Gm] rendu en <words>', pageName,
-      /Gm/.test(state.text) ? 'OK' : 'ÉCHEC',
-      `texte « ${state.text.trim().slice(0, 80)} »`);
+    await waitConvertedWords(page, ['Gm']);
+    const words = await convertedWords(page);
+    L.record(results, '14. Vue classique : accord gabc [alt:Gm] converti en <words>', pageName,
+      words.includes('Gm') ? 'OK' : 'ÉCHEC',
+      `mots du MusicXML ${JSON.stringify(words)} ; scoretk ne les grave pas dans le SVG`);
     const relevant = L.summarize(errors);
     L.record(results, '6. Erreurs JS (clef moderne)', pageName,
       relevant.length ? 'ÉCHEC' : 'OK', relevant.join(' | '));
@@ -1884,19 +1916,13 @@ async function waitAltText(page, needle, timeout = 120000) {
   }, needle, { timeout, polling: 200 });
 }
 
-async function waitPageText(page, needle, timeout = 120000) {
-  await page.waitForFunction((text) => {
-    const slot = document.getElementById('page-current');
-    return !!slot && slot.textContent.includes(text);
-  }, needle, { timeout, polling: 200 });
-}
-
 async function runAltChords(browser, url, pageName, results) {
   const { page, ctx, errors } = await L.newPage(browser, url, {
     pageName, viewport: { width: 500, height: 900 },
   });
   try {
     await L.waitReady(page);
+    await watchConvertedXml(page);
     await importGabc(page, ACCORDS, 120000);
 
     // Option désactivée (défaut) : le contenu brut des [alt:] est affiché.
@@ -1917,26 +1943,30 @@ async function runAltChords(browser, url, pageName, results) {
       !on.all.includes('fis:m7/a') && !on.all.includes('bes:maj7') ? 'OK' : 'ÉCHEC',
       JSON.stringify(on));
 
-    // Vue classique : mêmes symboles (scoretk écrit les [alt:] en <words>).
+    // Vue classique : mêmes symboles dans le MusicXML envoyé à scoretk, qui
+    // ne grave pas les <words> dans son SVG.
     await clickToggle(page);
     await waitNotationReady(page);
-    await waitPageText(page, 'F♯m7/A');
+    await waitConvertedWords(page, ['F♯m7/A', 'B♭maj7', 'C7♭9', 'Organum']);
     const classic = await altTextState(page);
-    L.record(results, '14. [alt:] accords : symboles en classique', pageName,
+    const classicWords = await convertedWords(page);
+    L.record(results, '14. [alt:] accords : symboles dans le MusicXML classique', pageName,
       classic.view === 'classic' &&
-      ['F♯m7/A', 'B♭maj7', 'C7♭9', 'Organum'].every((s) => classic.all.includes(s)) &&
-      !classic.all.includes('fis:m7/a') ? 'OK' : 'ÉCHEC',
-      JSON.stringify(classic));
+      ['F♯m7/A', 'B♭maj7', 'C7♭9', 'Organum'].every((s) => classicWords.includes(s)) &&
+      !classicWords.some((s) => /^(fis|bes|c:)/.test(s)) ? 'OK' : 'ÉCHEC',
+      `${JSON.stringify(classicWords)} (scoretk ne les dessine pas)`);
 
     // Transposition visuelle +2 : fondamentales et basses transposées avec
     // une orthographe correcte (fis → gis, bes → c, c → d).
     await setVisualTranspose(page, 2);
-    await waitPageText(page, 'G♯m7/B');
+    await waitConvertedWords(page, ['G♯m7/B', 'Cmaj7', 'D7♭9']);
     const transposed = await altTextState(page);
-    L.record(results, '14. [alt:] accords : transposition +2 en classique', pageName,
-      ['G♯m7/B', 'Cmaj7', 'D7♭9'].every((s) => transposed.all.includes(s)) &&
-      !transposed.all.includes('F♯m7/A') ? 'OK' : 'ÉCHEC',
-      JSON.stringify(transposed));
+    const transposedWords = await convertedWords(page);
+    L.record(results, '14. [alt:] accords : transposition +2 dans le MusicXML classique', pageName,
+      transposed.view === 'classic' &&
+      ['G♯m7/B', 'Cmaj7', 'D7♭9'].every((s) => transposedWords.includes(s)) &&
+      !transposedWords.includes('F♯m7/A') ? 'OK' : 'ÉCHEC',
+      `${JSON.stringify(transposedWords)} (scoretk ne les dessine pas)`);
 
     // Retour en carré : la même transposition s'applique aux symboles.
     await clickToggle(page);
