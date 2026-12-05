@@ -799,12 +799,14 @@ async function runPage(browser, url, pageName, results) {
       await waitBackgroundLoaded(page);
       await page.waitForTimeout(800);
 
+      // scoretk vectorise les têtes en path.Note : leur ordonnée est dans le
+      // transform="translate(x, y)" du premier path.Note.
       const noteheadY = () => page.evaluate(() => {
-        // Verovio place chaque tête par des attributs x/y sur <use>.
-        const use = document.querySelector('#page-current .scroll-page svg g.notehead use');
-        if (!use) return null;
-        const y = use.getAttribute('y');
-        return y == null || y === '' ? null : Number(y);
+        const note = document.querySelector('#page-current .scroll-page svg path.Note');
+        if (!note) return null;
+        const m = (note.getAttribute('transform') || '')
+          .match(/translate\(\s*[-\d.]+\s*,\s*([-\d.]+)\s*\)/);
+        return m ? Number(m[1]) : null;
       });
 
       await page.click('#transport-play');
@@ -870,12 +872,14 @@ async function runPage(browser, url, pageName, results) {
       await L.closeSettings(page);
       await waitRerender(page);
       const yAfter = await noteheadY();
-      // Une seconde majeure monte d'un degré : −90 unités Verovio à cette échelle.
-      const renderOk = yBefore != null && yAfter != null && Math.abs(yAfter - (yBefore - 90)) <= 1;
+      // Une seconde majeure monte d'un degré : −512 unités scoretk à cette échelle.
+      const noteShift = 512;
+      const renderOk = yBefore != null && yAfter != null &&
+        Math.abs(yAfter - (yBefore - noteShift)) <= 5;
       L.record(results, '6. Transposition visuelle +2 : rendu transposé à la fermeture', pageName,
         keptBeforeClose && renderOk ? 'OK' : 'ÉCHEC',
         `SVG conservé avant fermeture ${keptBeforeClose}, première tête de note y ${yBefore} → ${yAfter} ` +
-        `(attendu ${yBefore != null ? yBefore - 90 : '?'})`);
+        `(attendu ${yBefore != null ? yBefore - noteShift : '?'})`);
 
       await page.click('#transport-play');
       await waitState(page, 'playing');
