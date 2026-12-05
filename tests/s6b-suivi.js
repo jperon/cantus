@@ -15,21 +15,12 @@ const {
 } = C;
 
 async function runPage(browser, url, pageName, results) {
-  // Nombre de portées du premier <g class="measure"> de chaque système : la
-  // condensation Verovio retire les portées vides système par système.
-  // Verovio imbrique un <svg> dans le <svg> de page : ne compter que le SVG
-  // de page extérieur, dont querySelectorAll voit déjà les systèmes internes.
-  // Structure propre au moteur : Verovio imbrique les portées dans chaque
-  // <g class="measure">, scoretk écrit un <g class="staff"> par partie
-  // directement sous le système. Compter le premier quand il existe, sinon
-  // les portées de la première mesure (Verovio).
-  const systemStaffCounts = (page) => page.evaluate(() => [...document.querySelectorAll('#page-current .scroll-page > svg')]
-    .flatMap((svg) => [...svg.querySelectorAll('g.system')].map((system) => {
-      const direct = system.querySelectorAll(':scope > g.staff').length;
-      if (direct > 0) return direct;
-      const measure = system.querySelector('g.measure');
-      return measure ? measure.querySelectorAll('g.staff').length : 0;
-    })));
+  // scoretk écrit un <g class="staff"> par partie directement sous chaque
+  // système ; la condensation retire les portées vides système par système.
+  const systemStaffCounts = (page) => page.evaluate(() =>
+    [...document.querySelectorAll('#page-current .scroll-page > svg')]
+      .flatMap((svg) => [...svg.querySelectorAll('g.system')]
+        .map((system) => system.querySelectorAll(':scope > g.staff').length)));
 
   // Le rendu des pages est asynchrone : attendre deux relevés identiques
   // avant de conclure sur le nombre de portées par système.
@@ -420,7 +411,7 @@ async function runPage(browser, url, pageName, results) {
   }
 
   // Fixture synthétique : deux parties, chacune dans un <part-group>. Masquer
-  // la seconde vide son groupe ; Verovio rend encore les pages mais n'émet
+  // la seconde vide son groupe ; le moteur rend encore les pages mais n'émet
   // plus de timemap du tout, donc plus aucun marqueur de suivi alors que la
   // lecture continue. La correction retire les part-group devenus caducs.
   {
@@ -509,7 +500,7 @@ async function runPage(browser, url, pageName, results) {
     await ctxGroups.close();
   }
 
-  // Portées vides masquées (option Verovio « condense ») : la voix Réduction
+  // Portées vides masquées (option de condensation) : la voix Réduction
   // de la fixture ne joue aucune note. Le premier système garde toutes les
   // portées, les suivants sont condensés. La pagination change (variante de
   // cache) ; le suivi, le défilement et le surlignage de mesure doivent rester
@@ -563,12 +554,8 @@ async function runPage(browser, url, pageName, results) {
             if (pages.length === 0 || pages.some((div) => !div.querySelector('svg'))) return false;
             const counts = pages.flatMap((div) => {
               const svg = div.querySelector('svg');
-              return svg ? [...svg.querySelectorAll('g.system')].map((system) => {
-                const direct = system.querySelectorAll(':scope > g.staff').length;
-                if (direct > 0) return direct;
-                const measure = system.querySelector('g.measure');
-                return measure ? measure.querySelectorAll('g.staff').length : 0;
-              }) : [];
+              return svg ? [...svg.querySelectorAll('g.system')]
+                .map((system) => system.querySelectorAll(':scope > g.staff').length) : [];
             });
             return counts.length > 1 && counts[0] === 2 && counts.slice(1).every((n) => n === 1);
           }, null, { timeout: WAIT.pageRendered, polling: 100 }));
@@ -847,7 +834,7 @@ async function runPage(browser, url, pageName, results) {
 
       // (d) gabc en notation carrée : le transport reste disponible et les
       // données de lecture sont demandées (même source, MIDI converti), sans
-      // rendu Verovio.
+      // rendu de notation classique.
       await page.evaluate(() => {
         const w = window.__musicaWorker;
         window.__pbAfterGabc = 0;

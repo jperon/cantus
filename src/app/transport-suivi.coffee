@@ -305,13 +305,22 @@ applyFollowScroll = ->
   slot = $("page-current")
   pageEl = slot.querySelector ".scroll-page[data-page=\"#{target}\"]"
 
-  # Horizontal : viser la demi-page qui contient l'élément courant. Si son SVG
-  # n'est pas encore rendu, replier sur le début de page puis réaligner à la
-  # frame suivante (clé « pending » pour réessayer sans attendre un changement
-  # de marqueur). Le déplacement passe par setScrollPos, donc reste couvert par
-  # followSuppressSeek : il ne re-déclenche pas de cale de lecture.
+  # Horizontal : viser la demi-page qui contient l'élément courant. Les
+  # marqueurs de mesure pointent au début de la mesure : avec scoretk, qui
+  # met une mesure par page en mode horizontal, ils ne désignent jamais la
+  # seconde moitié de la page. Les marqueurs de note donnent la position fine ;
+  # on les utilise quand l'élément est rendu, sinon on garde le repère de
+  # mesure. Si le SVG n'est pas encore rendu, replier sur le début de page puis
+  # réaligner à la frame suivante (clé « pending » pour réessayer sans attendre
+  # un changement de marqueur). Le déplacement passe par setScrollPos, donc
+  # reste couvert par followSuppressSeek : il ne re-déclenche pas de cale.
   unless vertical
-    pos = horizontalHalfPage target, plan.id
+    id = plan.id
+    if Array.isArray(playback.noteMarks) and api.markAt?
+      noteMark = api.markAt playback.noteMarks, followPosition()
+      noteId = String(noteMark.id) if noteMark?.id?
+      id = noteId if noteId? and document.getElementById(noteId)?
+    pos = horizontalHalfPage target, id
     if pos?
       return null if scrollPos is pos
       setScrollPos pos
