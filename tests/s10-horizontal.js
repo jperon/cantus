@@ -3,10 +3,10 @@
 // première page (début du premier mouvement) n'a qu'un système, donc le mode
 // est horizontal, mais la page suivante (mouvement plus court) en contient deux
 // et les superposait. Vérifie toutes les pages, après réouverture depuis les
-// caches, le forçage « Vertical » puis le retour à « Auto », le passage en
-// vertical décidé au rechargement après masquage d'une voix, une nouvelle
-// session avec cette voix masquée (même décision), puis le retour à un fichier
-// vertical.
+// caches, le forçage « Vertical » puis le retour à « Auto », le recalcul de la
+// pagination après masquage d'une voix (gravure source, une portée en moins et
+// moins de pages), une nouvelle session avec cette voix masquée (pas les pages
+// de l'autre variante), puis le retour à un fichier vertical.
 const L = require('./lib');
 
 const PAGES = L.PAGES;
@@ -369,9 +369,12 @@ async function runPage(browser, url, pageName, results) {
       autoMode === 'horizontal' && auto.total === first.total ? 'OK' : 'ÉCHEC',
       `mode ${autoMode}, ${auto.total} page(s) (attendu ${first.total})`);
 
-    // Masquer une voix change la hauteur des systèmes : le rechargement qui
-    // suit redécide la disposition sur la première page, qui contient
-    // maintenant deux systèmes. Le mode n'est donc pas figé pour le fichier.
+    // Masquer une voix change le nombre de portées et la pagination : le
+    // rechargement qui suit redécide la disposition sur la première page. La
+    // gravure part maintenant de la source d'origine (excludeParts) : sa
+    // première page garde un système, donc le mode reste horizontal, mais le
+    // fichier gagne moins de pages. Le mode n'est pas figé pour le fichier.
+    const beforeMaskStaves = await L.staffCount(page);
     await L.markSvg(page);
     await L.openSettings(page);
     await page.waitForFunction(
@@ -386,17 +389,19 @@ async function runPage(browser, url, pageName, results) {
     await waitDisplayedRendered(page);
     const maskedMode = await mode(page);
     const masked = await L.pageInfo(page);
+    const maskedStaves = await L.staffCount(page);
     const maskedPages = await rendered(page);
-    L.record(results, '10. Après masquage d’une voix : Auto redécide au rechargement et passe en vertical', pageName,
-      maskedMode === 'vertical' && masked.total < first.total && maskedPages.some((entry) => entry.systems > 1) ? 'OK' : 'ÉCHEC',
-      `mode ${maskedMode}, ${masked.total} page(s), ` +
+    L.record(results, '10. Après masquage d’une voix : la voix disparaît et la pagination est recalculée', pageName,
+      maskedMode === 'horizontal' && masked.total > 0 && masked.total < first.total &&
+        maskedStaves > 0 && maskedStaves < beforeMaskStaves &&
+        maskedPages.every((entry) => entry.systems === 1) ? 'OK' : 'ÉCHEC',
+      `mode ${maskedMode}, ${masked.total} page(s) (avant ${first.total}), ` +
+      `portées ${beforeMaskStaves} → ${maskedStaves}, ` +
       `systèmes ${maskedPages.map((entry) => `${entry.page}:${entry.systems}`).join(' ')}`);
 
-    // Nouvelle session avec la voix toujours masquée : la mise en page
-    // naturelle de la première page a maintenant deux systèmes, donc le mode
-    // redevient vertical. Les pages mises en cache pour la mise en page
-    // horizontale (mêmes dimensions, mêmes voix) ne doivent pas être
-    // resservies : la clé de cache porte la mise en page.
+    // Nouvelle session avec la voix toujours masquée : la variante de voix
+    // fait partie de la clé de cache. Les pages de la variante sans masquage
+    // (mêmes dimensions, six pages) ne doivent pas être resservies.
     await page.reload({ waitUntil: 'domcontentloaded', timeout: 60000 });
     await L.waitReady(page, 60000);
     await page.waitForTimeout(400);
@@ -408,10 +413,12 @@ async function runPage(browser, url, pageName, results) {
       return onFirst && !!document.querySelector('#page-current .scroll-page[data-page="1"] svg');
     }, null, { timeout: 30000, polling: 100 });
     const sessionMode = await mode(page);
-    const sessionSystems = (await rendered(page)).find((entry) => entry.page === 1)?.systems ?? 0;
-    L.record(results, '10. Nouvelle session avec la voix masquée : mise en page naturelle, pas les pages horizontales en cache', pageName,
-      sessionMode === 'vertical' && sessionSystems > 1 ? 'OK' : 'ÉCHEC',
-      `mode ${sessionMode}, ${sessionSystems} système(s) sur la page 1`);
+    const session = await L.pageInfo(page);
+    const sessionStaves = await L.staffCount(page);
+    L.record(results, '10. Nouvelle session avec la voix masquée : pas les pages de l’autre variante en cache', pageName,
+      sessionMode === 'horizontal' && session.total === masked.total && sessionStaves === maskedStaves ? 'OK' : 'ÉCHEC',
+      `mode ${sessionMode}, ${session.total} page(s) (masqué ${masked.total}, sans masquage ${first.total}), ` +
+      `portées ${sessionStaves} (attendu ${maskedStaves})`);
 
     // Fichier vertical ensuite, dans la même application : le mode est
     // redécidé par fichier et la mise en page d'un système par page n'est pas
