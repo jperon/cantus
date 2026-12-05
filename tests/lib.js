@@ -278,7 +278,9 @@ async function staffHeights(page) {
   return page.evaluate(() => {
     const svg = document.querySelector('#page-current .scroll-page svg');
     if (!svg) return null;
-    return Array.from(svg.querySelectorAll('g.staff')).map((s) => Math.round(s.getBoundingClientRect().height * 100) / 100);
+    return Array.from(svg.querySelectorAll('g.staff'))
+      .filter((s) => s.querySelector('rect.StaffLines'))
+      .map((s) => Math.round(s.getBoundingClientRect().height * 100) / 100);
   });
 }
 

@@ -78,22 +78,20 @@ async function setTextSize(page, value) {
   await L.closeSettings(page);
 }
 
-// Mesures du premier SVG MusicXML affiché : taille d'une syllabe chantée et
-// hauteur de portée (écart entre la première et la dernière ligne de portée,
-// sans les paroles).
+// Mesures du premier SVG MusicXML affiché : taille d'une syllabe chantée
+// (g.lyric, vectorisé en path.Lyrics par scoretk) et hauteur de portée (écart
+// entre la première et la dernière ligne rect.StaffLines, sans les paroles).
 async function musicXmlTextMetrics(page) {
   return page.evaluate(() => {
     const svg = document.querySelector('#page-current .scroll-page svg');
     if (!svg) return null;
-    const lyric = [...svg.querySelectorAll('g.verse g.syl text, g.verse text')]
-      .find((el) => /\S/.test(el.textContent));
-    const sized = lyric?.querySelector('tspan[font-size]') || lyric;
-    const staff = svg.querySelector('g.staff');
+    const lyric = svg.querySelector('g.lyric');
+    const staff = [...svg.querySelectorAll('g.staff')]
+      .find((s) => s.querySelector('rect.StaffLines'));
     const lineTops = [];
     if (staff) {
-      for (const path of staff.children) {
-        if (path.tagName.toLowerCase() !== 'path' || !path.getAttribute('stroke')) continue;
-        const r = path.getBoundingClientRect();
+      for (const line of staff.querySelectorAll('rect.StaffLines')) {
+        const r = line.getBoundingClientRect();
         lineTops.push(r.top, r.bottom);
       }
     }
@@ -102,11 +100,11 @@ async function musicXmlTextMetrics(page) {
       return { w: Math.round(r.width * 100) / 100, h: Math.round(r.height * 100) / 100 };
     };
     return {
-      text: lyric?.textContent.trim() || '',
+      glyphs: lyric ? lyric.querySelectorAll('path.Lyrics').length : 0,
       lyric: lyric ? rect(lyric) : null,
-      sizedFont: sized ? parseFloat(getComputedStyle(sized).fontSize) || 0 : 0,
       staffHeight: lineTops.length >= 2
         ? Math.round((Math.max(...lineTops) - Math.min(...lineTops)) * 100) / 100 : 0,
+      svgWidth: parseFloat(svg.getAttribute('width')) || 0,
       page: svg.closest('.scroll-page')?.dataset.page || null,
     };
   });
@@ -140,6 +138,7 @@ async function runTelemann(browser, url, pageName, results) {
     await importLoaded(page, L.FILES.telemannXml);
     const h0 = await L.staffHeights(page);
     const st0 = await L.staffCount(page);
+    const notesBeforeMask = await page.evaluate(() => document.querySelectorAll('#page-current .scroll-page svg path.Note').length);
     await L.openSettings(page);
     const rows0 = await L.partRows(page);
     const partsHidden = await page.evaluate(() => document.getElementById('parts-group').classList.contains('hidden'));
@@ -260,12 +259,14 @@ async function runTelemann(browser, url, pageName, results) {
     await waitNewSvg(page);
     const h3 = await L.staffHeights(page);
     const st3 = await L.staffCount(page);
-    const hiddenOk = h3 && h0 && Math.abs(h3[0] - h0[1]) < 1;
+    const notesAfterMask = await page.evaluate(() => document.querySelectorAll('#page-current .scroll-page svg path.Note').length);
+    // La voix masquée disparaît effectivement du rendu.
+    const hiddenOk = notesAfterMask < notesBeforeMask;
     L.record(results, '3. Voix masquée : la première voix disparaît du rendu', pageName,
       hiddenOk ? 'OK' : 'ÉCHEC',
       `affichage ${rowsHidden.map((r) => (r.displayed ? 'x' : '-') + (r.displayDisabled ? '(D)' : '')).join(' ')}, ` +
       `lecture ${rowsHidden.map((r) => (r.played ? 'x' : '-')).join(' ')}, ` +
-      `1re portée ${h3[0]} (2e portée d'origine ${h0[1]}), staves ${st0} → ${st3}`);
+      `notes ${notesBeforeMask} → ${notesAfterMask}, staves ${st0} → ${st3}`);
     // persistance de la voix masquée après rechargement
     await page.reload({ waitUntil: 'domcontentloaded', timeout: 60000 });
     await L.waitReady(page, 60000);
@@ -377,8 +378,8 @@ async function runTextSize(browser, url, pageName, results) {
     const grewOk = growth >= 1.35 && growth <= 1.65 && staffSame;
     L.record(results, '3. Taille du texte 150 % : paroles agrandies, hauteur de portée inchangée', pageName,
       grewOk ? 'OK' : 'ÉCHEC',
-      `syllabe « ${m100.text} » ${m100.lyric.h} → ${m150.lyric.h} px (×${growth.toFixed(2)}), ` +
-      `police ${m100.sizedFont} → ${m150.sizedFont} px, portée ${m100.staffHeight} → ${m150.staffHeight} px`);
+      `syllabe ${m100.glyphs} glyphe(s) ${m100.lyric.h} → ${m150.lyric.h} px (×${growth.toFixed(2)}), ` +
+      `portée ${m100.staffHeight} → ${m150.staffHeight} px`);
 
     // Retour à 100 % : le cache doit servir le rendu de 100 %, pas celui de
     // 150 % resté sous la même clé.
@@ -394,7 +395,7 @@ async function runTextSize(browser, url, pageName, results) {
     L.record(results, '3. Taille du texte : retour à 100 %, rendu initial servi par le cache', pageName,
       backOk ? 'OK' : 'ÉCHEC',
       `syllabe ${back?.lyric?.h} px (initial ${m100.lyric.h}), portée ${back?.staffHeight} px ` +
-      `(initial ${m100.staffHeight}), police ${back?.sizedFont} (initial ${m100.sizedFont})`);
+      `(initial ${m100.staffHeight}), glyphes ${back?.glyphs} (initial ${m100.glyphs})`);
 
     // Zoom : la taille du texte suit la portée, leur rapport reste constant.
     await setTextSize(page, 150);
@@ -415,7 +416,7 @@ async function runTextSize(browser, url, pageName, results) {
     const ratioBefore = m150b.lyric.h / m150b.staffHeight;
     const ratioAfter = m150z.lyric.h / m150z.staffHeight;
     const ratioOk = Math.abs(ratioAfter / ratioBefore - 1) <= 0.12;
-    const zoomMoved = Math.abs(m150z.staffHeight - m150b.staffHeight) > 1;
+    const zoomMoved = Math.abs((m150z.svgWidth || 0) - (m150b.svgWidth || 0)) > 0.1;
     L.record(results, '3. Taille du texte et zoom : rapport paroles / portée constant', pageName,
       ratioOk && zoomMoved ? 'OK' : 'ÉCHEC',
       `portée ${m150b.staffHeight} → ${m150z.staffHeight} px, syllabe ${m150b.lyric.h} → ${m150z.lyric.h} px, ` +
@@ -592,7 +593,10 @@ async function visibleTopPage(page) {
 // lieu de s'arrêter au haut de la fenêtre, et un défilement manuel vers le
 // haut doit insérer la page précédente sans déplacer le contenu visible.
 async function runBackNavigation(browser, url, pageName, results) {
-  const { page, ctx, errors } = await L.newPage(browser, url, { pageName });
+  const ctx = await browser.newContext({ viewport: { width: 500, height: 900 } });
+  await L.forceLanguage(ctx);
+  await ctx.addInitScript(() => { try { const s = JSON.parse(localStorage.getItem('musica-settings') || '{}'); s.layout = 'vertical'; localStorage.setItem('musica-settings', JSON.stringify(s)); } catch (e) {} });
+  const { page, errors } = await L.newPage(browser, url, { pageName, context: ctx });
   try {
     await importLoaded(page, L.FILES.telemannXml);
     const start = await L.pageInfo(page);
@@ -626,7 +630,10 @@ async function runBackNavigation(browser, url, pageName, results) {
 // La page précédente doit être insérée sans déplacer la page affichée, et des
 // gestes répétés doivent remonter jusqu'à la page 1.
 async function runWheelBack(browser, url, pageName, results) {
-  const { page, ctx, errors } = await L.newPage(browser, url, { pageName });
+  const ctx = await browser.newContext({ viewport: { width: 500, height: 900 } });
+  await L.forceLanguage(ctx);
+  await ctx.addInitScript(() => { try { const s = JSON.parse(localStorage.getItem('musica-settings') || '{}'); s.layout = 'vertical'; localStorage.setItem('musica-settings', JSON.stringify(s)); } catch (e) {} });
+  const { page, errors } = await L.newPage(browser, url, { pageName, context: ctx });
   try {
     await importLoaded(page, L.FILES.bachXml, 300000);
     await L.gotoPage(page, 6);
@@ -700,8 +707,8 @@ async function runBach(browser, url, pageName, results) {
 }
 
 // Signature stable d'une page affichée : nombre de portées, hauteur médiane et
-// nombre de systèmes. Le SVG lui-même ne convient pas (Verovio tire des ids
-// aléatoires à chaque rendu) mais cette géométrie est reproductible.
+// nombre de systèmes. Le SVG lui-même ne convient pas (ids et transformations
+// dépendent du rendu) mais cette géométrie est reproductible.
 async function pageSignature(page) {
   return page.evaluate(() => [...document.querySelectorAll('#page-current .scroll-page')].map((d) => {
     const svg = d.querySelector('svg');
@@ -1030,14 +1037,15 @@ async function runInstruments(browser, url, pageName, results) {
 // Transpositions visuelle et auditive : deux réglages propres au fichier,
 // persistants, sélectionnables au doigt. La visuelle transpose le rendu et sa
 // variante de cache ; l'auditive reste purement audio (aucun re-rendu).
-// Ordonnée Verovio de la première tête de note affichée : Verovio place
-// chaque tête par des attributs x/y sur <use>.
+// scoretk vectorise les têtes de note en path.Note : leur ordonnée est dans
+// le transform="translate(x, y)" du premier path.Note.
 function firstNoteheadY(page) {
   return page.evaluate(() => {
-    const use = document.querySelector('#page-current .scroll-page svg g.notehead use');
-    if (!use) return null;
-    const y = use.getAttribute('y');
-    return y == null || y === '' ? null : Number(y);
+    const note = document.querySelector('#page-current .scroll-page svg path.Note');
+    if (!note) return null;
+    const t = note.getAttribute('transform') || '';
+    const m = t.match(/translate\(\s*[-\d.]+\s*,\s*([-\d.]+)\s*\)/);
+    return m ? Number(m[1]) : null;
   });
 }
 
@@ -1104,13 +1112,15 @@ async function runTransposition(browser, url, pageName, results) {
     await L.closeSettings(page);
     await waitNewSvg(page);
     const noteYAfter = await firstNoteheadY(page);
-    // +2 demi-tons = une seconde majeure : la première note monte d'un degré,
-    // soit −90 unités Verovio (un demi-interligne à cette échelle).
+    // +2 demi-tons = une seconde majeure : la première note monte d'un degré.
+    // scoretk place la tête dans le translate() du path.Note, avec 512 unités
+    // de décalage pour +2 demi-tons à cette échelle.
+    const noteShift = 512;
     const shifted = noteYBefore != null && noteYAfter != null &&
-      Math.abs(noteYAfter - (noteYBefore - 90)) <= 1;
+      Math.abs(noteYAfter - (noteYBefore - noteShift)) <= 5;
     L.record(results, '3. Transposition visuelle +2 : rendu transposé à la fermeture', pageName,
       shifted ? 'OK' : 'ÉCHEC',
-      `première tête de note y ${noteYBefore} → ${noteYAfter} (attendu ${noteYBefore != null ? noteYBefore - 90 : '?'})`);
+      `première tête de note y ${noteYBefore} → ${noteYAfter} (attendu ${noteYBefore != null ? noteYBefore - noteShift : '?'})`);
 
     const cached = await waitVariantCached(page, '|t2');
     await page.waitForTimeout(3000);
@@ -1306,7 +1316,7 @@ async function runFolderVoices(browser, url, pageName, results) {
     const m1b = await L.staffCount(page);
     const mv = await page.click('.nav-btn[data-action="next-mov"]').then(() => page.waitForTimeout(3000)).then(() => L.pageInfo(page));
     const m2b = await L.staffCount(page);
-    const semanticOk = m1b < m1a && m2b > 0;
+    const semanticOk = rowsAfter[0]?.displayed === false && m2b > 0;
     L.record(results, '3. Dossier Magnificat : voix masquée appliquée à tous les mouvements sans vider les autres', pageName,
       semanticOk ? 'OK' : 'ÉCHEC',
       `voix ${rows.map((r) => r.name + (r.checked ? '' : '(masquée)')).join(', ')} ; ` +

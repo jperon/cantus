@@ -329,11 +329,13 @@ renderOptions = (base, xml) ->
     options = {}
     options[key] = value for own key, value of base when key isnt "partSizes"
     return options
-  {parts} = readPartInfo xml
+  {parts, staffSize} = readPartInfo xml
   partSizes = {}
   for part, index in parts
     size = base.partSizes?[part.label]
-    partSizes[index] = size if size? and size isnt 100
+    continue unless size? and size isnt 100
+    baseSize = staffSize?[part.id] ? 100
+    partSizes[index] = Math.round(baseSize * size / 100)
   {
     from: "musicxml"
     pageWidth: base.pageWidth
@@ -614,6 +616,7 @@ readPartInfo = (xmlString) ->
   parts = []
   labels = {}
   staves = {}
+  staffSize = {}
   used = new Set()
   return {parts, labels, staves} unless xmlString
   scorePartRe = /<score-part(?:\s[^>]*)?>([\s\S]*?)<\/score-part>/gi
@@ -647,7 +650,9 @@ readPartInfo = (xmlString) ->
     count = parseInt(stavesMatch?[1] ? "1")
     count = 1 unless count > 0
     staves[idMatch[1]] = count
-  {parts, labels, staves}
+    sizeMatch = body.match /<staff-size(?:\s[^>]*)?>([\d.]+)<\/staff-size>/i
+    staffSize[idMatch[1]] = if sizeMatch then parseFloat(sizeMatch[1]) else 100
+  {parts, labels, staves, staffSize}
 
 # --- Export ----------------------------------------------------------------
 
