@@ -118,6 +118,14 @@ html, body {
   height: auto;
 }
 
+/* En défilement vertical, chaque page doit tenir dans la zone de lecture :
+   sans cela, le bas de la dernière portée (paroles comprises) passe sous la
+   barre de commandes. En horizontal, la page peut rester plus haute que la
+   fenêtre : le défilement vertical y est prévu. */
+.scroll-wrapper.vertical .scroll-page svg {
+  max-height: calc(100vh - var(--command-bar-height, 0px));
+}
+
 /* Texte intérieur de la partition (paroles, libellés, numéros de mesure). */
 .scroll-page svg.definition-scale {
   font-family: "Cantus Serif", "Liberation Serif", "Times New Roman", serif;
