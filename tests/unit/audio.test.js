@@ -619,13 +619,38 @@ test('zonePlaybackRate : root key, accord fin et bornes de sécurité', () => {
   approx(audio.zonePlaybackRate(zone(), 127), 32, 'rapport maximal borné');
 });
 
-test('zonePeakGain : vélocité, atténuation et niveau global', () => {
+test('zonePeakGain : vélocité, atténuation corrigée et niveau global', () => {
   approx(audio.zonePeakGain(zone({ gain: 1 }), 127), audio.SAMPLE_LEVEL,
     'vélocité maximale, sans atténuation');
-  approx(audio.zonePeakGain(zone({ gain: 0.5 }), 127), audio.SAMPLE_LEVEL * 0.5, 'atténuation de moitié');
+  approx(audio.zonePeakGain(zone({ gain: 0.5 }), 127),
+    audio.SAMPLE_LEVEL * Math.pow(0.5, audio.FLUID_ATTENUATION_FACTOR),
+    'atténuation de moitié, corrigée comme FluidSynth');
   assert.ok(audio.zonePeakGain(zone(), 40) < audio.zonePeakGain(zone(), 100),
     'une vélocité plus faible sonne moins fort');
   assert.ok(audio.zonePeakGain(zone(), 0) > 0, 'la vélocité nulle reste audible');
+});
+
+test('zonePeakGain : facteur EMU8k de FluidSynth appliqué à toutes les zones', () => {
+  // FluidSynth 2.5.6, src/sfloader/fluid_defsfont.c:33 définit
+  // EMU_ATTENUATION_FACTOR (0.4f) et la ligne 1465 multiplie GEN_ATTENUATION
+  // par ce facteur au chargement. Le gain du manifeste étant l'atténuation SF2
+  // convertie en linéaire (10^(-cB/200)), on l'élève à 0,4.
+  assert.strictEqual(audio.FLUID_ATTENUATION_FACTOR, 0.4);
+  const manifest = JSON.parse(fs.readFileSync(
+    path.join(__dirname, '..', '..', 'pwa', 'samples', 'manifest.json'), 'utf8'));
+  const expected = audio.SAMPLE_LEVEL * Math.pow(90 / 127, 1.2);
+  for (const program of ['0', '52', '70', '79']) {
+    const gain = manifest.programs[program].zones[0].gain;
+    const z = zone({ gain });
+    approx(audio.zonePeakGain(z, 90), expected * Math.pow(gain, 0.4),
+      `programme ${program}`, 1e-12);
+    // Aucun cas particulier : un troisième argument est sans effet.
+    approx(audio.zonePeakGain(z, 90, true), audio.zonePeakGain(z, 90, false),
+      `programme ${program} : pas de drapeau`, 1e-12);
+  }
+  // Le piano garde bien son atténuation résiduelle après correction.
+  const pianoGain = manifest.programs['0'].zones[0].gain;
+  assert.ok(Math.pow(pianoGain, 0.4) < 0.2, 'le preset Piano reste atténué');
 });
 
 test('zoneEnvelopeLevel : attaque, tenue, décroissance, sustain', () => {

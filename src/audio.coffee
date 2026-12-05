@@ -67,6 +67,12 @@ MAX_VOICES = 64         # plafond de sources simultanées (repli oscillateur)
 SAMPLE_TIMEOUT = 15000  # ms avant bascule vers la synthèse de repli
 STOP_FADE = 0.008       # s, fondu de coupure des sources (< 10 ms)
 SAMPLE_LEVEL = 0.8      # niveau de crête d'un échantillon, avant gains
+# FluidSynth 2.5.6 (src/sfloader/fluid_defsfont.c:33, :1465) applique un facteur
+# 0,4 à l'atténuation initiale SF2 des zones, pour compatibilité avec les
+# EMU8k/10k dont les banques attendent ce comportement non standard. Le gain de
+# zone du manifeste est l'atténuation SF2 convertie en linéaire ; on reproduit
+# la règle en l'élevant à cette puissance, pour tous les programmes.
+FLUID_ATTENUATION_FACTOR = 0.4
 FALLBACK_ATTACK = 0.01
 FALLBACK_DECAY = 0.07
 FALLBACK_SUSTAIN = 0.7
@@ -267,12 +273,13 @@ zonePlaybackRate = (zone, pitch) ->
   rate = Math.pow 2, (Number(pitch) - root + tune / 100) / 12
   Math.min 32, Math.max 0.03125, rate
 
-# Gain de crête d'une note : vélocité, atténuation SF2 de la zone et niveau
-# global. Le gain d'enveloppe part de 0 et rejoint cette valeur.
+# Gain de crête d'une note : vélocité, atténuation SF2 corrigée selon FluidSynth
+# et niveau global. Le gain d'enveloppe part de 0 et rejoint cette valeur.
 zonePeakGain = (zone, velocity) ->
   v = Math.max 1, Math.min 127, Number(velocity) ? 100
   attenuation = Number zone.gain
   attenuation = 1 unless isFinite(attenuation) and attenuation > 0
+  attenuation = Math.pow attenuation, FLUID_ATTENUATION_FACTOR
   SAMPLE_LEVEL * Math.pow(v / 127, 1.2) * attenuation
 
 # Niveau de l'enveloppe `dt` secondes après le début, selon attaque, tenue,
@@ -1372,6 +1379,7 @@ createEngine = (initialOptions = {}) ->
   api.zonePeakGain = zonePeakGain
   api.zoneEnvelopeLevel = zoneEnvelopeLevel
   api.SAMPLE_LEVEL = SAMPLE_LEVEL
+  api.FLUID_ATTENUATION_FACTOR = FLUID_ATTENUATION_FACTOR
   api.noteIndexAt = noteIndexAt
   api.notesToSchedule = notesToSchedule
   api.remapNotesToSegments = remapNotesToSegments
