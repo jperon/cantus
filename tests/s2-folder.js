@@ -101,9 +101,15 @@ async function runPage(browser, url, pageName, results) {
         `${transitions + 1} mouvements, débuts : 1,${starts.join(',')}`);
       // de la dernière page de mouvement jusqu'à la fin, page par page
       const lastStart = starts[starts.length - 1];
-      let presses = 0;
       let info = await L.pageInfo(page);
-      while (info.page < info.total && presses < 25) {
+      // En horizontal, goNext() avance d'une demi-page (scrollPos + 1,
+      // displayedPage = floor(scrollPos / 2) + 1) : deux appuis par page.
+      // En vertical, un appui suffit par page ; la borne horizontale couvre
+      // les deux modes sans dépendre d'un nombre d'appuis fixe.
+      const PRESSES_PER_PAGE = 2;
+      const maxPresses = (info.total - info.page) * PRESSES_PER_PAGE;
+      let presses = 0;
+      while (info.page < info.total && presses < maxPresses) {
         await L.pageStep(page, 'right');
         await page.waitForTimeout(700);
         presses++;
