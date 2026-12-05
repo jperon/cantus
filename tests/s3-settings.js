@@ -1866,22 +1866,22 @@ async function runAltChordsGroup(browser, url, pageName, results) {
   const results = [];
   try {
     for (const pageName of PAGES) {
-      await runTelemann(browser, url, pageName, results);
-      await runTextSize(browser, url, pageName, results);
-      await runZoomAndScroll(browser, url, pageName, results);
-      await runBackNavigation(browser, url, pageName, results);
-      await runWheelBack(browser, url, pageName, results);
-      await runBach(browser, url, pageName, results);
-      await runPartSizeCacheRace(browser, url, pageName, results);
-      await runTempo(browser, url, pageName, results);
-      await runInstruments(browser, url, pageName, results);
-      await runTransposition(browser, url, pageName, results);
-      await runLanguage(browser, url, pageName, results);
-      await runFolderVoices(browser, url, pageName, results);
-      await runSettingsSections(browser, url, pageName, results);
-      await runAltChordsGroup(browser, url, pageName, results);
-      await runVoiceTouchTargets(browser, url, pageName, results);
-      await runVoiceLayout(browser, url, pageName, results);
+      await L.run('runTelemann', runTelemann, browser, url, pageName, results);
+      await L.run('runTextSize', runTextSize, browser, url, pageName, results);
+      await L.run('runZoomAndScroll', runZoomAndScroll, browser, url, pageName, results);
+      await L.run('runBackNavigation', runBackNavigation, browser, url, pageName, results);
+      await L.run('runWheelBack', runWheelBack, browser, url, pageName, results);
+      await L.run('runBach', runBach, browser, url, pageName, results);
+      await L.run('runPartSizeCacheRace', runPartSizeCacheRace, browser, url, pageName, results);
+      await L.run('runTempo', runTempo, browser, url, pageName, results);
+      await L.run('runInstruments', runInstruments, browser, url, pageName, results);
+      await L.run('runTransposition', runTransposition, browser, url, pageName, results);
+      await L.run('runLanguage', runLanguage, browser, url, pageName, results);
+      await L.run('runFolderVoices', runFolderVoices, browser, url, pageName, results);
+      await L.run('runSettingsSections', runSettingsSections, browser, url, pageName, results);
+      await L.run('runAltChordsGroup', runAltChordsGroup, browser, url, pageName, results);
+      await L.run('runVoiceTouchTargets', runVoiceTouchTargets, browser, url, pageName, results);
+      await L.run('runVoiceLayout', runVoiceLayout, browser, url, pageName, results);
     }
   } catch (e) {
     console.log('ERREUR GÉNÉRALE', e.stack);

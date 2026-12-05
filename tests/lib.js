@@ -110,6 +110,22 @@ async function forceLanguage(ctx, language = TEST_LANGUAGE) {
   return ctx;
 }
 
+// CANTUS_TEST_ONLY : motif JS (insensible à la casse) appliqué aux libellés
+// des assertions et aux noms des blocs de plus haut niveau. Les assertions
+// qui ne correspondent pas sont comptées SAUTÉ, jamais OK. Quand un scénario
+// enchaîne des étapes dépendantes, run() saute le bloc entier si aucune de ses
+// étiquettes ne correspond : c'est ce qui évite les longues attentes Playwright.
+const ONLY_RAW = process.env.CANTUS_TEST_ONLY || '';
+let ONLY_RE = null;
+if (ONLY_RAW) {
+  try {
+    ONLY_RE = new RegExp(ONLY_RAW, 'i');
+  } catch (e) {
+    console.error(`CANTUS_TEST_ONLY : motif invalide « ${ONLY_RAW} » (${e.message})`);
+    process.exit(2);
+  }
+}
+
 // Ouvre une page et collecte les erreurs JS (pageerror + console.error)
 async function newPage(browser, url, {
   pageName = 'index.html',
@@ -412,11 +428,61 @@ let assertions = 0;
 let failures = 0;
 
 function record(results, scenario, pageName, outcome, detail = '') {
+  // Les échecs restent des échecs, même hors filtre : une exception dans un
+  // bloc retenu ne doit jamais être masquée par CANTUS_TEST_ONLY.
+  if (ONLY_RE && outcome !== 'ÉCHEC' && !ONLY_RE.test(scenario)) {
+    outcome = 'SAUTÉ';
+    detail = `filtre CANTUS_TEST_ONLY${detail ? ' — ' + detail : ''}`;
+  }
   results.push({ scenario, page: pageName, outcome, detail });
   assertions++;
   if (outcome === 'ÉCHEC') failures++;
   const line = `[${outcome}] ${scenario} (${pageName})${detail ? ' — ' + detail : ''}`;
   console.log(line);
+}
+
+// Bloc de plus haut niveau d'un scénario : `L.run('runX', runX, ...args)`
+// n'exécute le bloc que si CANTUS_TEST_ONLY concerne son nom ou l'une des
+// étiquettes de ses assertions. Les étiquettes sont repérées dans le source
+// du scénario (L.record(results, 'étiquette', ...)) : aucun navigateur n'est
+// ouvert pour un bloc écarté, et une ligne SAUTÉ est comptée par assertion.
+// Sans étiquette repérable (libellé calculé), le bloc est exécuté et record()
+// marque lui-même les assertions non concernées.
+let labelsCache = null;
+function labelsByFunction() {
+  if (labelsCache) return labelsCache;
+  labelsCache = new Map();
+  let source;
+  try {
+    source = fs.readFileSync(path.resolve(process.argv[1] || ''), 'utf8');
+  } catch (e) {
+    return labelsCache;
+  }
+  let current = null;
+  for (const line of source.split('\n')) {
+    const fn = /^(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/.exec(line);
+    if (fn) current = fn[1];
+    const call = /\bL\.record\(\s*(?:results\s*,\s*)?(['"])((?:\\.|(?!\1)[^\\])*)\1/.exec(line);
+    if (call && current) {
+      const labels = labelsCache.get(current) || [];
+      labels.push(call[2].replace(/\\(['"\\])/g, '$1'));
+      labelsCache.set(current, labels);
+    }
+  }
+  return labelsCache;
+}
+
+async function run(name, fn, ...args) {
+  if (!ONLY_RE) return fn(...args);
+  const labels = labelsByFunction().get(name) || [];
+  if (labels.length === 0 || ONLY_RE.test(name) || labels.some((label) => ONLY_RE.test(label))) {
+    return fn(...args);
+  }
+  const results = args.find((arg) => Array.isArray(arg)) || [];
+  const pageName = args.find((arg) => typeof arg === 'string' && /\.html$/.test(arg)) || '(page)';
+  for (const label of labels) {
+    record(results, label, pageName, 'SAUTÉ', 'bloc écarté par CANTUS_TEST_ONLY');
+  }
 }
 
 // Convention : un scénario sort en code 1 dès qu'une assertion a échoué.
@@ -455,6 +521,6 @@ module.exports = {
   openSettings, closeSettings, staffHeights, partRows,
   markSvg, markerPresent, tap, pageStep, waitPageChange, gotoPage, gotoMeasure,
   scrollState, resetScrollTop, staffCount,
-  summarize, record,
+  summarize, record, run,
   stats: () => ({ assertions, failures }),
 };
