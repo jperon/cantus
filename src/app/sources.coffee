@@ -190,7 +190,9 @@ sourceDirectePossible = (info, hidden = hiddenParts) ->
 # consomme. Quand scoretk grave la source, la représentation complète est tout
 # de même jointe (parties, mesures, tempo initial) : elle n'est pas découpée.
 documentMouvement = (info, localIndex, sourceId, pageWidth, pageHeight, mode) ->
-  useSource = sourceDirectePossible info
+  # Verovio ne consomme jamais la source : sa vue garde le découpage et les
+  # réglages écrits dans sa représentation, exactement comme avant.
+  useSource = renderEngine is "scoretk" and sourceDirectePossible info
   representation = if useSource
     info.representation
   else
