@@ -14,7 +14,6 @@
 # src/formats.coffee (injecté avant l'application). .mid et .midi sont des
 # transcriptions, sans notation d'origine.
 SCORETK_EXTENSIONS = window.__musicaFormats.scoretkExtensions
-SCORETK_EXT_RE = new RegExp "\\.(#{SCORETK_EXTENSIONS.join '|'})$", 'i'
 
 # Octets d'origine d'une source, copiés : le worker et la conversion reçoivent
 # des vues indépendantes, la source stockée reste réutilisable.
