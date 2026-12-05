@@ -681,9 +681,10 @@ xmlTagText = (xml, tag) ->
   decodeXmlText match[1].replace(/<[^>]*>/g, "").trim()
 
 # Libellés de voix et nombre de portées, avec exactement la logique de
-# partLabels() / applyPartSizes() côté page. Le XML du mouvement est conservé
-# dans movements[id].xml, mais DOMParser n'est pas disponible en Web Worker :
-# on extrait uniquement score-part, part-name, part-abbreviation et staves.
+# partLabels() / applyPartSizes() côté page. La représentation du mouvement est
+# conservée dans movements[id].document.representation, mais DOMParser n'est pas
+# disponible en Web Worker : on extrait uniquement score-part, part-name,
+# part-abbreviation et staves.
 readPartInfo = (xmlString) ->
   parts = []
   labels = {}
@@ -937,7 +938,10 @@ buildPageIndex = (movementId, mv) ->
     for ordinal in [start...globalMap.length] when (not stop? or ordinal < stop)
       localMap.push toLocal globalMap[ordinal]
     count = (new Set(page for page in localMap when page?)).size
-    count = engine.pageCount() if count is 0
+    # Un seul mouvement : la pagination du moteur est la bonne, y compris si
+    # une page ne porte aucune mesure gravée. Les bornes ne servent alors qu'à
+    # vérifier la cohérence du pont.
+    count = engine.pageCount() if count is 0 or (start is 0 and not stop?)
     offset = firstPage - 1 if count > 0
     warnIncomplete movementId, localMap, localPages.length, written
     {pages: localPages, ids: localIds, pageByMeasure: localMap, count, offset}

@@ -105,8 +105,6 @@ preparerGabcAutre = (source) ->
 representationVerovio = (source) ->
   if source.from is "gabc"
     convertScoretkToXml source.bytes.slice().buffer, source.name, source.includes, "gabc"
-  else if typeof source.data is "string"
-    Promise.resolve source.data
   else if /\.mxl$/i.test source.name
     # Le paquet est dézippé depuis les octets de la source : l'entrée explicite
     # ne garde pas le tampon d'origine, seulement sa copie.

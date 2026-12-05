@@ -120,12 +120,12 @@ layoutLabel = ->
 movements = []  # [{id, pageCount, pushed, loaded, pageByWrittenIndex, pageByMeasure}]
 pendingRenders = new Map()  # "movementId:page" -> resolve function
 pushedPages = {}  # movementId -> last page of the initial push received (in order)
-# Variante de voix du XML chargé dans le worker, par mouvement. Un rendu (SVG
-# ou données de lecture) dépend du XML chargé, pas de l'état courant des
-# réglages : c'est cette variante qui doit servir de clé de cache. Quand une
-# taille change dans les réglages, partSizes est mis à jour tout de suite mais
-# le XML du worker ne l'est qu'au rechargement.
-movementVariants = {}  # movementId -> variante du XML chargé
+# Variante de voix du document chargé dans le worker, par mouvement. Un rendu
+# (SVG ou données de lecture) dépend des réglages effectivement chargés, pas de
+# l'état courant : c'est cette variante qui doit servir de clé de cache. Quand
+# une taille change dans les réglages, partSizes est mis à jour tout de suite
+# mais le document du worker ne l'est qu'au rechargement.
+movementVariants = {}  # movementId -> variante du document chargé
 memoryVariant = null  # variante des entrées de memoryCache
 pendingMovementLoads = new Map()  # movementId -> resolve function
 pendingScoretk = new Map()  # scoretk conversion id -> {resolve, reject}
