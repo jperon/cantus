@@ -9,7 +9,7 @@
 // vertical.
 const L = require('./lib');
 
-const PAGES = ['index.html', 'spa.html'];
+const PAGES = L.PAGES;
 const VIEWPORT = { width: 1200, height: 800 };
 const ZOOM = 40;
 

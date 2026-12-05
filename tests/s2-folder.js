@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const L = require('./lib');
 
-const PAGES = ['index.html', 'spa.html'];
+const PAGES = L.PAGES;
 const DIR = L.FILES.magnificatDir;
 const MSCZ = fs.readdirSync(DIR).filter((f) => f.endsWith('.mscz')).sort().map((f) => path.join(DIR, f));
 

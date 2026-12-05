@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const L = require('./lib');
 
-const PAGES = ['index.html', 'spa.html'];
+const PAGES = L.PAGES;
 const MSCZ = L.FILES.byrdMscz;
 // Flûte : programme GM 0..127 ; MusicXML numérote midi-program à partir de 1.
 const PROGRAM = 73;

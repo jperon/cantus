@@ -110,6 +110,19 @@ async function forceLanguage(ctx, language = TEST_LANGUAGE) {
   return ctx;
 }
 
+// CANTUS_TEST_PAGES : liste de pages séparées par des virgules (défaut :
+// index.html,spa.html). Les scénarios parcourent L.PAGES ; une page inconnue
+// est une erreur de configuration, pas un silence.
+const ALL_PAGES = ['index.html', 'spa.html'];
+const PAGES_RAW = process.env.CANTUS_TEST_PAGES;
+const PAGES = PAGES_RAW
+  ? [...new Set(PAGES_RAW.split(',').map((p) => p.trim()).filter(Boolean))]
+  : ALL_PAGES.slice();
+if (PAGES.length === 0 || PAGES.some((p) => !ALL_PAGES.includes(p))) {
+  console.error(`CANTUS_TEST_PAGES : pages inconnues ou vide « ${PAGES_RAW} » (attendu : ${ALL_PAGES.join(', ')})`);
+  process.exit(2);
+}
+
 // CANTUS_TEST_ONLY : motif JS (insensible à la casse) appliqué aux libellés
 // des assertions et aux noms des blocs de plus haut niveau. Les assertions
 // qui ne correspondent pas sont comptées SAUTÉ, jamais OK. Quand un scénario
@@ -514,7 +527,7 @@ process.on('exit', (code) => {
 });
 
 module.exports = {
-  ROOT, DIST, DATA, FILES, TEST_LANGUAGE, startServer, launch, newPage, forceLanguage,
+  ROOT, DIST, DATA, FILES, TEST_LANGUAGE, ALL_PAGES, PAGES, startServer, launch, newPage, forceLanguage,
   waitReady, waitUntil, waitFirstSvg, pageInfo, waitPage, waitTotalAtLeast,
   waitBackgroundLoaded, importFile, importFiles, importFolder,
   openLibrary, libraryEntries, openLibraryEntry, deleteLibraryEntry,

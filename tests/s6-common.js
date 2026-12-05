@@ -7,7 +7,7 @@
 const path = require('path');
 const L = require('./lib');
 
-const PAGES = ['index.html', 'spa.html'];
+const PAGES = L.PAGES;
 const MOVEMENTS_FIXTURE = path.join(__dirname, 'fixtures', 'movements.xml');
 // Trois mouvements de deux mesures, tempo 120 explicite, hauteurs disjointes
 // par mouvement (ut/ré, mi/fa, sol/la).

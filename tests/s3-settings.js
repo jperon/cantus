@@ -7,7 +7,7 @@ const os = require('os');
 const path = require('path');
 const L = require('./lib');
 
-const PAGES = ['index.html', 'spa.html'];
+const PAGES = L.PAGES;
 try { fs.mkdirSync('/tmp/cantus-voix', { recursive: true }); } catch { /* captures facultatives */ }
 
 async function waitNewSvg(page, timeout = 120000) {

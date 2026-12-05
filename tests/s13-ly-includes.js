@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const L = require('./lib');
 
-const PAGES = ['index.html', 'spa.html'];
+const PAGES = L.PAGES;
 const DIR = L.FILES.lyIncludesDir;
 const LEGACY_XML = path.join(__dirname, 'fixtures', 'scoretk', 'pauses-tempo.xml');
 

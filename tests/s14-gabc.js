@@ -10,7 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const L = require('./lib');
 
-const PAGES = ['index.html', 'spa.html'];
+const PAGES = L.PAGES;
 const GABC_DIR = path.join(__dirname, 'fixtures', 'gabc');
 const KYRIE = path.join(GABC_DIR, 'kyrie.gabc');
 const LONG = path.join(GABC_DIR, 'long.gabc');

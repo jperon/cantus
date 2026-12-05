@@ -3,7 +3,7 @@
 const path = require('path');
 const L = require('./lib');
 
-const PAGES = ['index.html', 'spa.html'];
+const PAGES = L.PAGES;
 const MOVEMENTS = path.join(__dirname, 'fixtures', 'movements.xml');
 
 async function navigate(page) {

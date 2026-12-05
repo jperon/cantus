@@ -6,7 +6,7 @@ const fs = require('fs');
 const L = require('./lib');
 
 const XML = path.join(__dirname, 'fixtures', 'movements.xml');
-const PAGES = ['index.html', 'spa.html'];
+const PAGES = L.PAGES;
 
 async function state(page) {
   return page.evaluate(() => {

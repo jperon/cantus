@@ -8,7 +8,7 @@
 const fs = require('fs');
 const L = require('./lib');
 
-const PAGES = ['index.html', 'spa.html'];
+const PAGES = L.PAGES;
 const XML = L.FILES.telemannXml;
 
 async function importLoaded(page) {

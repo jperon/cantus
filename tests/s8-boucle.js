@@ -5,7 +5,7 @@
 // la page précédente et boucle.
 const L = require('./lib');
 
-const PAGES = ['index.html'];
+const PAGES = L.PAGES;
 const PARTITION = L.FILES.magnificatBachMscz;
 const DURATION_MS = Number(process.env.S8_MS) || 30000;  // > une page, < 60 s
 const SAMPLE_MS = 500;

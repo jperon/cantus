@@ -6,7 +6,7 @@
 // l'emporte quand il s'applique.
 const L = require('./lib');
 
-const PAGES = ['index.html', 'spa.html'];
+const PAGES = L.PAGES;
 const VIEWPORT = { width: 500, height: 900 };
 const ZOOM = 30;
 const SYSTEM_TOLERANCE = 10;

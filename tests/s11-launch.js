@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const L = require('./lib');
 
-const PAGES = ['index.html', 'spa.html'];
+const PAGES = L.PAGES;
 const MSCZ = L.FILES.byrdMscz;
 
 // Ouvre une page en installant le faux launchQueue avant tout script de
