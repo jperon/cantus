@@ -386,7 +386,11 @@ renderOptions = (document, overrides = {}) ->
     pageHeight: settings.pageHeight
     scale: settings.scale
     # Taille des paroles en unités MEI (défaut 4,5 ; bornes 2 à 8), relative à
-    # la portée : le réglage « Taille du texte » ne fait varier que cette valeur.
+    # la portée. Verovio 4.5.1 n'a pas d'option fontSize : `lyricSize` est la
+    # police de base de TOUTE indication écrite (doc.cpp m_drawingLyricFontSize
+    # = unit * lyricSize, puis view_control.cpp GetDrawingLyricFont pour les
+    # <harm>, <dir>, <tempo>, <reh>, <dynam> et <mNum>). Le réglage « Taille du
+    # texte » ne fait donc varier que cette valeur, et les accords la suivent.
     lyricSize: 4.5 * settings.textSize / 100
     # Condensation des portées vides : « auto » masque celles des systèmes
     # suivants ; Verovio exempte le premier système, scoretk reçoit un booléen.
