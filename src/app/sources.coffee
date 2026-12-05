@@ -1,10 +1,56 @@
-# Sources d’une entrée : conversion scoretk, chargement séquentiel des
-# mouvements dans le worker et suivi de la progression.
+# Sources d’une entrée : source d'origine, représentation pour Verovio,
+# chargement séquentiel des mouvements dans le worker et suivi de la
+# progression.
+#
+# Deux objets distincts, à ne pas confondre :
+#   - la `source` : octets d'origine, format d'entrée (`from`) et table des
+#     `\include`. C'est ce que scoretk grave quand aucune transformation ne
+#     l'en empêche ; c'est aussi ce qui alimente `convertWithTimeline`, pour
+#     que les identifiants de lecture soient ceux de la gravure ;
+#   - la `representation` : aujourd'hui MusicXML, produite par une seule
+#     fonction (representationVerovio) et consommée par Verovio. Demain MEI,
+#     sans toucher au reste de l'application.
 # Extensions lues par scoretk et `from` associés : décrits une seule fois dans
 # src/formats.coffee (injecté avant l'application). .mid et .midi sont des
 # transcriptions, sans notation d'origine.
 SCORETK_EXTENSIONS = window.__musicaFormats.scoretkExtensions
-SCORETK_EXT_RE = new RegExp "\\.(#{SCORETK_EXTENSIONS.join '|'})$", 'i'
+
+# Octets d'origine d'une source, copiés : le worker et la conversion reçoivent
+# des vues indépendantes, la source stockée reste réutilisable.
+octetsSource = (source) ->
+  data = source?.data
+  return new TextEncoder().encode String(data) if typeof data is "string"
+  return new Uint8Array 0 unless data?
+  return new Uint8Array data.slice 0 if data instanceof ArrayBuffer
+  return new Uint8Array data.slice 0 if data.buffer?
+  new Uint8Array data
+
+# Source explicite d'une entrée : aucun décodage, aucune conversion ici.
+sourceDe = (source) ->
+  name = String source?.name or ""
+  {
+    name
+    bytes: octetsSource source
+    from: window.__musicaFormats?.scoretkFrom? name
+    includes: source?.includes
+  }
+
+# Vue classique d'un gabc : le texte est réécrit avant conversion (accords
+# [alt:] et transposition visuelle). Le format d'entrée est forcé à `gabc`,
+# quel que soit le nom du fichier converti en gabc (.mei, .musicxml…).
+sourceGabcClassique = (source) ->
+  texte = decoderTexteGabc source
+  texte = window.__musicaAccords.reecrireTexteGabc texte,
+    actif: readAltChords
+    transpose: visualTranspose
+  bytes = new TextEncoder().encode texte
+  {
+    name: source.name
+    bytes
+    from: "gabc"
+    includes: source.includes
+    gabc: true
+  }
 
 # Détecte un chant grégorien encodé autrement que gabc (MEI neumatique,
 # MusicXML produit par scoretk depuis un gabc) et le convertit en gabc, à la
@@ -50,49 +96,30 @@ preparerGabcAutre = (source) ->
       console.warn "Conversion gabc impossible pour #{name} : #{err?.message or err}"
       false
 
-# Convertit une source en MusicXML. Aucune conversion n'a lieu à l'import :
-# le contenu brut est converti à la demande.
-convertSource = (source) ->
-  name = source.name or ""
-  data = source.data
-  if typeof data is "string"
-    # ancienne entrée {xml}, ou texte déjà décodé
-    Promise.resolve data
-  else if /\.mxl$/i.test name
-    Promise.resolve().then -> window.__musicaMxl.extractMxl data
-  else if SCORETK_EXT_RE.test name
+# Unique producteur de la représentation pour Verovio (MusicXML aujourd'hui).
+# Les fichiers déjà en MusicXML sont pris tels quels ; un .mxl est dézippé ;
+# les autres formats passent par la conversion scoretk, sans toucher aux
+# octets de la source. Aucune transformation de voix ici : elles sont appliquées
+# au moment de produire le document d'un mouvement.
+representationVerovio = (source) ->
+  if source.from is "gabc"
+    convertScoretkToXml source.bytes.slice().buffer, source.name, source.includes, "gabc"
+  else if /\.mxl$/i.test source.name
+    # Le paquet est dézippé depuis les octets de la source : l'entrée explicite
+    # ne garde pas le tampon d'origine, seulement sa copie.
+    Promise.resolve().then -> window.__musicaMxl.extractMxl source.bytes.buffer
+  else if source.from?
     unless window.__musicaScoretkAvailable
-      Promise.reject new Error "import de ce format indisponible : paquet scoretk absent de cette version"
-    else
-      # Un .mid ne porte pas de notation : la partition sera une transcription.
-      showTranscriptionNotice() if /\.midi?$/i.test name
-      # le worker détache le tampon qu'il reçoit : lui donner une copie. Les
-      # .ly et .abc sont du texte : scoretk attend leurs octets UTF-8 bruts.
-      # `includes` vient de l'import d'un dossier : table des autres fichiers
-      # par chemin relatif, pour résoudre les \include LilyPond.
-      convertScoretkToXml data.slice(0), name, source.includes
+      return Promise.reject new Error "import de ce format indisponible : paquet scoretk absent de cette version"
+    # Un .mid ne porte pas de notation : la partition sera une transcription.
+    showTranscriptionNotice() if /\.midi?$/i.test source.name
+    convertScoretkToXml source.bytes.slice().buffer, source.name, source.includes, source.from
   else
-    Promise.resolve new TextDecoder().decode new Uint8Array(data)
+    Promise.resolve new TextDecoder().decode source.bytes
 
-# Convertit un gabc en MusicXML pour la vue classique, avec les octets UTF-8
-# du texte décodé. Aucune donnée n'est réimportée : la source est déjà en
-# mémoire.
-convertirGabcEnXml = (source) ->
-  texte = decoderTexteGabc source
-  # Accords lus dans les [alt:] : le texte gabc est réécrit (symboles usuels,
-  # transposition visuelle) avant la conversion scoretk.
-  texte = window.__musicaAccords.reecrireTexteGabc texte,
-    actif: readAltChords
-    transpose: visualTranspose
-  octets = new TextEncoder().encode texte
-  # Le nom d'une source convertie (.mei, .musicxml) ne dit pas gabc : forcer le
-  # format d'entrée. convertScoretkToXml transfère le tampon (ArrayBuffer), pas
-  # la vue.
-  convertScoretkToXml octets.buffer, source.name, source.includes, "gabc"
-
-# XML converti et découpage en mouvements d'une source, gardés pour la
-# partition courante (le zoom, le redimensionnement et les voix rechargent
-# sans reconvertir). `token` empêche une conversion remplacée par une bascule
+# Source, représentation et découpage d'une source, gardés pour la partition
+# courante (le zoom, le redimensionnement et les voix rechargent sans
+# reconvertir). `token` empêche une conversion remplacée par une bascule
 # d'écrire son résultat dans le cache de la nouvelle vue.
 ensureSource = (index, token) ->
   cached = sourceCache.get index
@@ -112,11 +139,13 @@ ensureSource = (index, token) ->
       if notationView is "classic"
         unless window.__musicaScoretkAvailable
           throw new Error t "errors.notationNeedsScoretk"
-        convertirGabcEnXml(source).then (xml) ->
+        src = sourceGabcClassique source
+        representationVerovio(src).then (representation) ->
           return if token? and token isnt loadToken
           info = {
-            xml
-            splitInfo: detectSplitPoints xml
+            source: src
+            representation
+            splitInfo: detectSplitPoints representation
             gabc: true
             notation: "classic"
             accordsSignature: accordsSignature()
@@ -129,11 +158,62 @@ ensureSource = (index, token) ->
         sourceCache.set index, info
         info
     else
-      convertSource(source).then (xml) ->
+      src = sourceDe source
+      representationVerovio(src).then (representation) ->
         return if token? and token isnt loadToken
-        info = {xml, splitInfo: detectSplitPoints xml}
+        info = {
+          source: src
+          representation
+          splitInfo: detectSplitPoints representation
+        }
         sourceCache.set index, info
         info
+
+# scoretk grave la source d'origine tant qu'aucune transformation sans option
+# `engrave` n'est active. Ces cas passent encore par la représentation ; ils
+# sont énumérés ici, une seule fois, et commentés dans le rapport :
+#   - découpage en mouvements (pas d'option de mesure pour engrave) ;
+#   - voix masquées (pas d'option de masquage pour engrave) ;
+#   - gabc de la vue classique (texte réécrit avant conversion).
+sourceDirectePossible = (info, hidden = hiddenParts) ->
+  return false unless info?.source?.bytes?
+  return false if info.gabc
+  return false if (info.splitInfo?.splitPoints ? []).length > 0
+  return false if hidden.size > 0
+  true
+
+# Document d'un mouvement : source d'origine + représentation + réglages.
+# C'est la seule unité échangée avec le worker ; chaque moteur y prend ce qu'il
+# consomme. Quand scoretk grave la source, la représentation complète est tout
+# de même jointe (parties, mesures, tempo initial) : elle n'est pas découpée.
+documentMouvement = (info, localIndex, sourceId, pageWidth, pageHeight, mode) ->
+  # Verovio ne consomme jamais la source : sa vue garde le découpage et les
+  # réglages écrits dans sa représentation, exactement comme avant.
+  useSource = renderEngine is "scoretk" and sourceDirectePossible info
+  representation = if useSource
+    info.representation
+  else
+    extractMovement info.splitInfo, localIndex,
+      sizesInRepresentation: renderEngine is "verovio"
+  bounds = info.splitInfo?.bounds ? []
+  {
+    source: info.source
+    sourceId
+    representation
+    useSource
+    measureStart: bounds[localIndex] ? 0
+    measureEnd: bounds[localIndex + 1] ? null
+    réglages: {
+      pageWidth
+      pageHeight
+      scale: currentScale
+      textSize
+      transpose: visualTranspose
+      hideEmptyStaves
+      partSizes
+      mode
+    }
+  }
 
 # Ajoute les mouvements d'une source à la fin de la liste globale
 appendSourceMovements = (index, info) ->
@@ -152,8 +232,7 @@ appendSourceMovements = (index, info) ->
     console.log "Source #{index + 1}/#{currentSources.length} : 1 mouvement(s), #{movements.length} au total"
     return
   splitPoints = info.splitInfo.splitPoints ? []
-  totalMeasures = info.splitInfo.totalMeasures ? 0
-  bounds = [0, ...splitPoints, totalMeasures]
+  bounds = info.splitInfo.bounds ? [0, (info.splitInfo.totalMeasures ? 0)]
   count = splitPoints.length + 1
   for localIndex in [0...count]
     movement =
@@ -174,16 +253,20 @@ appendSourceMovements = (index, info) ->
     movements.push movement
   console.log "Source #{index + 1}/#{currentSources.length} : #{count} mouvement(s), #{movements.length} au total"
 
-# Enregistre une fois par source le XML complet dans le worker : le MIDI
-# scoretk est global au fichier, pas au mouvement élagué.
-ensureWorkerSource = (index, info) ->
-  return unless info?.xml?
+# Enregistre une fois par source la source d'origine et sa représentation
+# complète dans le worker : le MIDI scoretk est global au fichier, pas au
+# mouvement élagué. La timeline est calculée sur les octets que le moteur grave
+# (source directe ou représentation), pour garder les mêmes identifiants.
+ensureWorkerSource = (index, info, useSource) ->
+  return unless info?.source? and info?.representation?
   return if workerSources.has index
   workerSources.add index
   worker.postMessage
     type: "registerSource"
     sourceId: index
-    xml: info.xml
+    source: info.source
+    representation: info.representation
+    useSource: useSource
 
 # Charge une entrée : un fichier seul est une source, un dossier en a plusieurs.
 # Les sources auxiliaires d'un dossier (.ily, fichiers inclus) sont conservées
@@ -197,8 +280,8 @@ loadSources = (sources, startPage = 1) ->
   reinitialiserBascule()
   startLoad startPage
 
-# Recharge la partition courante (redimensionnement, zoom, voix) : les XML
-# convertis et les découpages restent en cache
+# Recharge la partition courante (redimensionnement, zoom, voix) : sources,
+# représentations et découpages restent en cache
 reloadScore = (startPage) ->
   return unless currentSources?.length
   startLoad startPage, true
@@ -246,7 +329,7 @@ startLoad = (startPage = 1, keepSources = false) ->
   pendingPlayback.clear()
   playbackCache.clear()
   workerSources.clear() unless keepSources
-  gabcPlaybackXml.clear() unless keepSources
+  gabcPlaybackSource.clear() unless keepSources
   pushedPages = {}
   movements = []
   awaitingLoad = true
@@ -316,13 +399,15 @@ loadFirstSource = (token) ->
             reportSourceError index, err
             loadFirstSource token
         return
-      mvXml = extractMovement info.splitInfo, 0
-      unless mvXml
-        return loadFirstSource token
-      ensureWorkerSource index, info
       firstMovement = movements[0]
-      loadMovementAndWait(1, mvXml, currentPageWidth, currentPageHeight, index,
-        firstMovement?.measureStart, firstMovement?.measureEnd, modePourWorker())
+      unless firstMovement?
+        return loadFirstSource token
+      mvDocument = documentMouvement info, 0, index, currentPageWidth,
+        currentPageHeight, modePourWorker()
+      unless mvDocument.representation?
+        return loadFirstSource token
+      ensureWorkerSource index, info, mvDocument.useSource
+      loadMovementAndWait 1, mvDocument
       # Subsequent movements and sources are loaded once this one is displayed
       # (see movementLoaded handler)
       fileLoaded = true
@@ -397,15 +482,15 @@ stepLoad = (token) ->
           reportSourceError pending.sourceIndex, err
           stepLoad token
       return
-    mvXml = extractMovement info.splitInfo, pending.localIndex
-    unless mvXml
-      pending.loaded = true
-      return stepLoad token
-    ensureWorkerSource pending.sourceIndex, info
     pageWidth = Math.round(window.innerWidth * 100 / currentScale)
     pageHeight = Math.round(window.innerHeight * 100 / currentScale)
-    loadMovementAndWait(pending.id, mvXml, pageWidth, pageHeight, pending.sourceIndex,
-      pending.measureStart, pending.measureEnd, modePourWorker()).then ->
+    mvDocument = documentMouvement info, pending.localIndex, pending.sourceIndex,
+      pageWidth, pageHeight, modePourWorker()
+    unless mvDocument.representation?
+      pending.loaded = true
+      return stepLoad token
+    ensureWorkerSource pending.sourceIndex, info, mvDocument.useSource
+    loadMovementAndWait(pending.id, mvDocument).then ->
       stepLoad token
     return
 
@@ -468,38 +553,23 @@ tryNavigateTarget = ->
 modePourWorker = ->
   if scrollModeVientDeGregorien then null else scrollMode
 
-# Load a movement in worker and return Promise that resolves when loaded.
-# `mode` est le mode de mise en page effectif (null pour le premier mouvement
-# d'un chargement en disposition automatique : le worker le détecte alors sur
-# la première page).
-loadMovementAndWait = (movementId, xmlString, pageWidth, pageHeight, sourceId = null, measureStart = 0, measureEnd = null, mode = null) ->
+# Charge le document d'un mouvement dans le worker et résout quand il est prêt.
+# Le document porte la source, sa représentation, les réglages communs et les
+# bornes de mesure ; le moteur ne choisit que ce qu'il consomme.
+loadMovementAndWait = (movementId, document) ->
   new Promise (resolve) ->
     # Store resolver to be called when movementLoaded message arrives
     pendingMovementLoads.set movementId, resolve
     # Retain the load this reply belongs to, so a superseded one is ignored
     movementLoadTokens.set movementId, loadToken
-    # Le XML envoyé porte les tailles de voix et la transposition visuelle
-    # courantes : les pages que le worker va produire vaudront pour cette
-    # variante.
+    # La variante décrit les réglages effectivement chargés : les pages que le
+    # worker va produire ne vaudront que pour elle.
     movementVariants[movementId] = partsVariant()
 
     worker.postMessage
       type: "loadMovement"
       movementId: movementId
-      xmlString: xmlString
-      pageWidth: pageWidth
-      pageHeight: pageHeight
-      scale: currentScale
-      textSize: textSize
-      transpose: visualTranspose
-      sourceId: sourceId
-      measureStart: measureStart
-      measureEnd: measureEnd
-      scrollMode: mode
-      hideEmptyStaves: hideEmptyStaves
-      # Avec scoretk, les tailles de voix sont passées en `partSizes` au
-      # moteur : le XML n'est pas réécrit (voir decoupage-xml.coffee).
-      partSizes: partSizes
+      document: document
       # Jeton du chargement : les pages d'un rendu remplacé (mise en page
       # différente) seront ignorées même si elles arrivent après le nouveau.
       loadToken: loadToken

@@ -69,36 +69,39 @@ playbackKey = (movementId, linear = not expandRepeats) ->
   notation = if movement?.gregorien then "gregorien" else "xml"
   "#{movementId}:#{loadedVariant movementId}:#{mode}:#{bounds}:#{notation}"
 
-# XML MusicXML des sources gabc converties pour la lecture en notation carrée :
-# une conversion par source, partagée par toutes les demandes de données. Le
+# Source gabc et représentation pour la lecture en notation carrée : une
+# conversion par source, partagée par toutes les demandes de données. Le
 # résultat n'entre jamais dans sourceCache, qui garde les données de la vue
 # carrée (texte et SVG).
-gabcPlaybackXml = new Map()
+gabcPlaybackSource = new Map()
 
-# Convertit une source gabc une seule fois et enregistre son MusicXML dans le
-# worker (même chemin que la vue classique), pour que les données de lecture
-# soient calculées sur la source complète. Ne retarde ni n'exige rien du rendu
-# carré : appelé seulement par une demande de lecture.
+# Convertit une source gabc une seule fois et enregistre sa source et sa
+# représentation dans le worker (même producteur que la vue classique), pour
+# que les données de lecture soient calculées sur la partition complète. Ne
+# retarde ni n'exige rien du rendu carré : appelé seulement par une demande de
+# lecture.
 ensurePlaybackXml = (movement, token) ->
   index = movement?.sourceIndex
   return Promise.reject new Error "source inconnue" unless index?
   return Promise.resolve() if workerSources.has index
   unless window.__musicaScoretkAvailable
     return Promise.reject new Error t "errors.notationNeedsScoretk"
-  pending = gabcPlaybackXml.get index
+  pending = gabcPlaybackSource.get index
   unless pending
     source = currentSources?[index]
     return Promise.reject new Error "source inconnue" unless source?
-    pending = convertirGabcEnXml source
-    gabcPlaybackXml.set index, pending
+    src = sourceGabcClassique source
+    pending = representationVerovio(src).then (representation) -> {source: src, representation}
+    gabcPlaybackSource.set index, pending
     # Un échec n'est pas définitif (scoretk peut revenir) : ne pas le figer.
     pending.catch ->
-      gabcPlaybackXml.delete index if gabcPlaybackXml.get(index) is pending
-  pending.then (xml) ->
+      gabcPlaybackSource.delete index if gabcPlaybackSource.get(index) is pending
+  pending.then (info) ->
     # Un chargement remplacé ne doit pas enregistrer l'ancienne source dans le
-    # worker du nouveau.
+    # worker du nouveau. La vue carrée n'est pas gravée par scoretk : la
+    # timeline vient donc de la représentation, pas des octets gabc.
     return if token? and token isnt loadToken
-    ensureWorkerSource index, {xml}
+    ensureWorkerSource index, info, false
 
 # Demande les données de lecture (MIDI, synchronisation) : cache mémoire,
 # cache persistant (compressé, clé géométrique) puis worker. La clé persistante

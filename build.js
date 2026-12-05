@@ -119,7 +119,7 @@ const APP_SOURCES = [
   'affichage-navigation.coffee',   // affichage des pages, défilement, navigation
   'decoupage-xml.coffee',          // découpage MusicXML, masquage et tailles
   'gregorien.coffee',              // import gabc et notation carrée (exsurge)
-  'sources.coffee',                // conversion scoretk, chargement des sources
+  'sources.coffee',                // source et représentation, chargement des mouvements
   'bibliotheque-import.coffee',    // bibliothèque, tap, import de fichiers
   'reglages-ui.coffee',            // panneau de réglages
   'export.coffee',                 // dialogue et téléchargement de l'export

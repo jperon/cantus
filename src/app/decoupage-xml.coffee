@@ -1,5 +1,7 @@
-# Découpage du MusicXML en mouvements et application des réglages de voix
-# (masquage, tailles) au document rendu par Verovio.
+# Découpage de la représentation pour Verovio (aujourd'hui MusicXML) en
+# mouvements et application des réglages de voix (masquage, tailles).
+# La représentation est produite par une seule fonction, representationVerovio
+# (sources.coffee) : ce fichier ne fait que la découper et l'adapter.
 # Capture the attributes in effect at each split point, in one pass per part
 # Returns {splitIndex: [attributes per part]}
 captureSplitAttrs = (parts, splitPoints) ->
@@ -122,7 +124,8 @@ detectSplitPoints = (xmlString) ->
   # Capture attributes at each split point
   splitAttrs = captureSplitAttrs parts, splitPoints
 
-  {doc, splitPoints, splitAttrs, totalMeasures}
+  bounds = [0, ...splitPoints, totalMeasures]
+  {doc, splitPoints, splitAttrs, totalMeasures, bounds}
 
 # Libellé de chaque voix d'un document : part-name, sinon part-abbreviation,
 # sinon id (la règle d'affichage du panneau). Les voix sont identifiées par ce
@@ -235,21 +238,24 @@ applyPartSizes = (doc, labels = partLabels doc) ->
 # leur libellé (partLabels), pas par leur id renuméroté dans chaque fichier.
 # Un mouvement dont toutes les voix sont masquées est affiché sans masquage :
 # il ne doit jamais devenir vide.
-applyPartsSettings = (doc) ->
+#
+# Un seul réglage, deux destinations possibles décidées ici et nulle part
+# ailleurs : `sizesInRepresentation` vaut pour le moteur qui ne connaît pas
+# l'option `partSizes` (Verovio). scoretk reçoit les mêmes pourcentages en
+# option, sans réécrire la représentation.
+applyPartsSettings = (doc, options = {}) ->
   labels = partLabels doc
   hidden = hiddenParts
   parts = Array.from doc.querySelectorAll "score-part"
   if parts.length > 0 and parts.every((part) -> hiddenParts.has labels[part.getAttribute "id"])
     hidden = new Set()
   removeHiddenParts doc, hidden, labels
-  # scoretk applique les tailles via l'option `partSizes` de engrave(), sans
-  # modifier le XML ; Verovio lit les <staff-size> que l'on réécrit ici.
-  applyPartSizes doc, labels unless renderEngine is "scoretk"
+  applyPartSizes doc, labels if options.sizesInRepresentation
   doc
 
 # Extract a single movement by index (lazy extraction)
 # movementIndex: 0-based, where 0 is first movement
-extractMovement = (splitInfo, movementIndex) ->
+extractMovement = (splitInfo, movementIndex, options = {}) ->
   {doc, splitPoints, splitAttrs, totalMeasures} = splitInfo
   serializer = new XMLSerializer()
 
@@ -257,7 +263,7 @@ extractMovement = (splitInfo, movementIndex) ->
   if splitPoints.length is 0
     return null unless movementIndex is 0
     clone = doc.cloneNode true
-    applyPartsSettings clone
+    applyPartsSettings clone, options
     return serializer.serializeToString clone
 
   # Calculate start and end measure indices for this movement
@@ -314,7 +320,7 @@ extractMovement = (splitInfo, movementIndex) ->
         else if newAttrsEl.children.length > 0
           firstMeasure.insertBefore newAttrsEl, firstMeasure.firstChild
 
-  applyPartsSettings clone
+  applyPartsSettings clone, options
   serializer.serializeToString clone
 
 # Preprocess MusicXML: insert system breaks after double barlines (in place)

@@ -12,7 +12,7 @@ engineInit = null
 verovioReadyResolve = null
 verovioReady = new Promise (resolve) -> verovioReadyResolve = resolve
 verovioLoaded = false
-movements = {}  # movementId -> {pageCount, loaded, xml, options}
+movements = {}  # movementId -> {pageCount, loaded, document, options, pageOffset}
 currentMovement = null
 # Numéro de chargement d'un mouvement : une conversion scoretk asynchrone
 # lancée avant un rechargement ne doit pas resservir ensuite sa pagination
@@ -23,9 +23,20 @@ scoretkLoad = null  # scoretk loading promise, created on first MuseScore conver
 scoretkInline = null  # SPA: {glue, wasm} sources sent by the page
 timelineApi = self.__musicaTimeline ? null  # src/timeline.coffee, injecté avant ce fichier
 playbackCache = {}  # clé mouvement/mode/bornes -> playbackData
-sources = {}  # sourceId -> {bytes, xml} : source complète, pour scoretk
+# sourceId -> {source, representation, useSource} : source d'origine (octets,
+# format, includes) et représentation pour Verovio. `useSource` dit quelle
+# entrée scoretk grave, donc sur quoi la timeline doit être calculée.
+sources = {}
 sourcePlayback = {}  # "sourceId:mode" -> {midi, timeline, staffLabels, trackMap}
 sourcePlaybackPending = {}  # même clé -> promesse en cours
+
+# Octets d'une source ou d'un fichier inclus, quels que soient le type reçu du
+# clonage structuré (ArrayBuffer, Uint8Array ou vue).
+asBytes = (data) ->
+  return new Uint8Array data if data instanceof ArrayBuffer
+  if data?.buffer? and data.byteLength?
+    return new Uint8Array data.buffer, data.byteOffset ? 0, data.byteLength
+  new Uint8Array 0
 
 # Clear all movements (call before loading new file). Les sources, leur MIDI et
 # leur timeline scoretk ne dépendent ni de la mise en page ni des voix masquées :
@@ -172,12 +183,17 @@ loadScoretk = ->
 scoretkFrom = self.__musicaFormats?.scoretkFrom
 
 # --- Interface de rendu ------------------------------------------------------
-# Une seule interface pour les deux moteurs : load, setOptions, pageCount,
-# renderPage, relayout, pageOfElement (pages 1-basées ou null) et timemap.
-# `timemap` renvoie {ids, pages, measures} : `ids`/`pages` restent la liste
-# compacte des mesures qui ont du contenu (le suivi de lecture s'en sert) et
-# `measures` la liste {ordinal local 0-basé, page 1-basée} des mesures
-# effectivement gravées ; `buildPageIndex` en déduit la carte indexée complète.
+# Une seule interface pour les deux moteurs : load(document), setOptions,
+# pageCount, renderPage, relayout, pageOfElement (pages 1-basées ou null) et
+# timemap. Tout ce qui est commun (réglages, découpage, pagination, caches,
+# suivi) est traité autour de cette interface ; un moteur ne choisit que ce
+# qu'il consomme : la source d'origine pour scoretk (quand aucune
+# transformation ne l'en empêche), la représentation pour Verovio.
+# `timemap` renvoie {ids, pages, ordinals, measures} : `ids`/`pages`/`ordinals`
+# forment la liste compacte des mesures gravées qui ont du contenu (le suivi de
+# lecture s'en sert), `measures` la liste {ordinal, page 1-basée} de toutes les
+# mesures gravées ; `buildPageIndex` en déduit la carte indexée complète et,
+# quand scoretk grave le fichier entier, la fenêtre de pages du mouvement.
 # `free` libère le handle scoretk ; le toolkit Verovio est partagé par le
 # Worker et n'a rien à libérer ici.
 
@@ -185,7 +201,7 @@ class VerovioEngine
   constructor: (@tk) -> @name = "verovio"
 
   setOptions: (options) -> @tk.setOptions options
-  load: (xml) -> @tk.loadData xml
+  load: (document) -> @tk.loadData document.representation
   pageCount: -> @tk.getPageCount()
   renderPage: (page) -> @tk.renderToSVG page
   relayout: (options) ->
@@ -202,6 +218,7 @@ class VerovioEngine
     entries = []
     seen = new Set()
     ordinals = []
+    idsOrdinals = []
     for entry in timemap
       continue unless entry?.measureOn?
       id = String entry.measureOn
@@ -215,6 +232,7 @@ class VerovioEngine
       continue unless match? and page > 0
       ordinal = parseInt match[1], 10
       ordinals.push ordinal
+      idsOrdinals.push ordinal
       entries.push {ordinal, page}
     # `ensureMeasureIds` numérote les mesures du FICHIER (p0-m37) : l'ordinal
     # est global, les mesures du mouvement commencent à `measureStart`. Une
@@ -224,7 +242,7 @@ class VerovioEngine
     if measureStart > 0 and ordinals.length > 0 and Math.min(ordinals...) < measureStart
       baseOrdinal = 0
     measures = ({ordinal: entry.ordinal - baseOrdinal, page: entry.page} for entry in entries)
-    {ids, pages, measures}
+    {ids, pages, ordinals: idsOrdinals, measures}
   free: -> null
 
 class ScoretkEngine
@@ -234,12 +252,28 @@ class ScoretkEngine
     @options = {}
 
   setOptions: (options) -> @options = Object.assign {}, options
-  load: (xml) ->
-    # Un seul handle vivant : libérer le précédent avant d'en créer un autre.
+
+  # scoretk consomme les octets d'origine (avec leur format et leurs includes)
+  # quand le document le permet. Les transformations sans option `engrave`
+  # passent encore par la représentation : voir sourceDirectePossible côté
+  # page. Le handle est unique : libérer le précédent avant d'en créer un autre.
+  load: (document) ->
     @handle?.free()
     @handle = null
+    options = Object.assign {}, @options
+    if document.useSource
+      bytes = asBytes document.source.bytes
+      options.from = document.source.from if document.source.from?
+      if document.source.includes?
+        includes = {}
+        for path, data of document.source.includes
+          includes[path] = asBytes data
+        options.includes = includes
+    else
+      bytes = new TextEncoder().encode document.representation
+      options.from = "musicxml"
     try
-      @handle = @api.engrave new TextEncoder().encode(xml), @options
+      @handle = @api.engrave bytes, options
     catch err
       console.error "Gravure scoretk impossible : #{err.message or err}"
       return false
@@ -251,7 +285,11 @@ class ScoretkEngine
     return unless @handle?
     if options?
       @options = Object.assign {}, @options, options
-      @handle.relayout options
+      # La source est déjà lue : seul le formatage change lors d'un relayout.
+      layout = Object.assign {}, options
+      delete layout.from
+      delete layout.includes
+      @handle.relayout layout
     else
       @handle.relayout()
   pageOfElement: (id) ->
@@ -264,7 +302,7 @@ class ScoretkEngine
   # la carte indexée par ordinal, `ids`/`pages` restent la liste compacte du
   # suivi. pageOfElement fait la jointure id -> page demandée par le suivi.
   timemap: (measureStart = 0) ->
-    return {ids: [], pages: [], measures: []} unless @handle?
+    return {ids: [], pages: [], ordinals: [], measures: []} unless @handle?
     layouts = JSON.parse @handle.layout()
     layouts = [layouts] unless Array.isArray layouts
     entries = []
@@ -299,6 +337,9 @@ class ScoretkEngine
     {
       ids: (entry.id for entry in entries)
       pages: (entry.page for entry in entries)
+      # Ordinaux globaux au fichier, alignés sur `ids` : les ids du pont sont
+      # décalés de measureStart quand la gravure ne porte qu'un mouvement.
+      ordinals: (entry.ordinal + measureStart for entry in entries)
       measures
     }
   free: ->
@@ -320,87 +361,103 @@ ensureEngine = ->
       engine
   engineInit
 
-# Options de rendu d'un mouvement, traduites pour le moteur courant. Les noms
-# Verovio sont acceptés tels quels par scoretk (EngraveOptions::from_verovio),
-# mais on lui passe des nombres (pas de chaîne vide) et les tailles de voix
-# directement en partSizes plutôt que de réécrire le <staff-size> du XML.
-renderOptions = (base, xml) ->
-  unless renderEngine is "scoretk"
-    options = {}
-    options[key] = value for own key, value of base when key isnt "partSizes"
-    return options
-  {parts, staffSize} = readPartInfo xml
-  partSizes = {}
-  for part, index in parts
-    size = base.partSizes?[part.label]
-    continue unless size? and size isnt 100
-    baseSize = staffSize?[part.id] ? 100
-    partSizes[index] = Math.round(baseSize * size / 100)
-  {
-    from: "musicxml"
-    pageWidth: base.pageWidth
-    pageHeight: base.pageHeight
-    scale: base.scale
-    lyricSize: base.lyricSize
-    adjustPageHeight: base.adjustPageHeight
-    condense: base.condense is "auto"
-    systemMaxPerPage: base.systemMaxPerPage
-    transpose: parseInt(base.transpose, 10) or 0
-    partSizes
-  }
-
-# Render one page of the currently loaded movement and send it back
-postPage = (movementId, pageNumber) ->
-  self.postMessage {
-    type: "svg"
-    movementId
-    page: pageNumber
-    loadToken: movements[movementId]?.loadToken
-    svg: engine.renderPage pageNumber
-  }
-
-# Nombre de systèmes d'une page SVG : les deux moteurs écrivent <g class="system">.
-systemCount = (svgString) ->
-  (String(svgString ? "").match(/<g\b[^>]*class="system"/g) or []).length
-
-# Rend un mouvement. `mode` (« horizontal » ou « vertical ») est le mode
-# effectif : imposé par le réglage « Disposition » ou déjà décidé pour ce
-# chargement. Il vaut null pour le premier mouvement d'un chargement en
-# disposition automatique : il est alors détecté sur la première page de la
-# mise en page naturelle. En mode horizontal, une page ne contient qu'un
-# système (systemMaxPerPage) : sans cela, une page suivante ou un mouvement
-# moins fourni en afficherait deux, superposés dans la vue paginée.
-loadMovement = (movementId, xmlString, pageWidth, pageHeight, scale = 40, textSize = 100, sourceId = null, measureStart = 0, measureEnd = null, transpose = 0, mode = null, hideEmptyStaves = false, loadToken = null, partSizes = null) ->
+# Options de rendu d'un mouvement, traduites une seule fois pour le moteur
+# courant à partir des réglages communs du document. La transposition est un
+# nombre de demi-tons partout ; seule la syntaxe diffère (nombre pour scoretk,
+# chaîne pour Verovio). Les tailles de voix sont une option pour scoretk et
+# écrites dans la représentation pour Verovio, qui n'a pas cette option.
+renderOptions = (document, overrides = {}) ->
+  settings = Object.assign {}, document.réglages, overrides
   base = {
-    breaks: "auto"
     adjustPageHeight: true
-    pageWidth: pageWidth
-    pageHeight: pageHeight
-    scale: scale
-    # Taille des paroles en unités MEI (défaut Verovio 4,5 ; bornes 2 à 8).
-    # Relative à la portée : elle suit donc le zoom. Le réglage « Taille du
-    # texte » ne fait varier que cette valeur.
-    lyricSize: 4.5 * textSize / 100
-    # Condensation des portées vides : « auto » masque, dans chaque système,
-    # les portées qui n'ont aucune note. Verovio exempte le premier système
-    # quand condenseFirstPage est faux (comportement des éditeurs) ; les
-    # systèmes suivants sont condensés séparément, y compris sur la même page.
-    condense: if hideEmptyStaves then "auto" else "none"
+    pageWidth: settings.pageWidth
+    pageHeight: settings.pageHeight
+    scale: settings.scale
+    # Taille des paroles en unités MEI (défaut 4,5 ; bornes 2 à 8), relative à
+    # la portée : le réglage « Taille du texte » ne fait varier que cette valeur.
+    lyricSize: 4.5 * settings.textSize / 100
+    # Condensation des portées vides : « auto » masque celles des systèmes
+    # suivants ; Verovio exempte le premier système, scoretk reçoit un booléen.
+    condense: if settings.hideEmptyStaves then "auto" else "none"
     condenseFirstPage: false
     condenseNotLastSystem: false
     header: "none"
     footer: "none"
     # Toujours posé : le toolkit sert à plusieurs fichiers et une valeur
     # laissée à 1 forcerait la mise en page du fichier suivant.
-    systemMaxPerPage: if mode is "horizontal" then 1 else 0
-    # Verovio accepte un nombre de demi-tons signé. La valeur vide annule une
-    # transposition précédente du toolkit ; 0 laisse donc le rendu inchangé.
-    transpose: if transpose then String(transpose) else ""
-    partSizes
+    systemMaxPerPage: if settings.mode is "horizontal" then 1 else 0
+    transposeSemitones: parseInt(settings.transpose, 10) or 0
   }
-  options = renderOptions base, xmlString
+  if renderEngine is "scoretk"
+    options = {
+      pageWidth: base.pageWidth
+      pageHeight: base.pageHeight
+      scale: base.scale
+      lyricSize: base.lyricSize
+      adjustPageHeight: base.adjustPageHeight
+      condense: base.condense is "auto"
+      systemMaxPerPage: base.systemMaxPerPage
+      transposeSemitones: base.transposeSemitones
+    }
+    # Les tailles sont indexées par partie : la lecture de la représentation
+    # donne les mêmes libellés et le même ordre que l'interface de réglages.
+    {parts, staffSize} = readPartInfo document.representation
+    partSizes = {}
+    for part, index in parts
+      size = settings.partSizes?[part.label]
+      continue unless size? and size isnt 100
+      baseSize = staffSize?[part.id] ? 100
+      partSizes[index] = Math.round(baseSize * size / 100)
+    options.partSizes = partSizes
+    from = if document.useSource then document.source?.from else "musicxml"
+    options.from = from if from?
+    options
+  else
+    {
+      pageWidth: base.pageWidth
+      pageHeight: base.pageHeight
+      scale: base.scale
+      lyricSize: base.lyricSize
+      adjustPageHeight: base.adjustPageHeight
+      condense: base.condense
+      condenseFirstPage: base.condenseFirstPage
+      condenseNotLastSystem: base.condenseNotLastSystem
+      header: base.header
+      footer: base.footer
+      systemMaxPerPage: base.systemMaxPerPage
+      # La valeur vide annule une transposition précédente du toolkit.
+      transpose: if base.transposeSemitones then String(base.transposeSemitones) else ""
+    }
+
+# Render one page of the currently loaded movement and send it back. Quand
+# scoretk a gravé le fichier entier, la page locale est décalée dans sa pagination.
+postPage = (movementId, pageNumber) ->
+  mv = movements[movementId]
+  self.postMessage {
+    type: "svg"
+    movementId
+    page: pageNumber
+    loadToken: mv?.loadToken
+    svg: engine.renderPage pageNumber + (mv?.pageOffset ? 0)
+  }
+
+# Nombre de systèmes d'une page SVG : les deux moteurs écrivent <g class="system">.
+systemCount = (svgString) ->
+  (String(svgString ? "").match(/<g\b[^>]*class="system"/g) or []).length
+
+# Rend un mouvement décrit par son document. `mode` (« horizontal » ou
+# « vertical ») est le mode effectif : imposé par le réglage « Disposition » ou
+# déjà décidé pour ce chargement. Il vaut null pour le premier mouvement d'un
+# chargement en disposition automatique : il est alors détecté sur la première
+# page. En mode horizontal, une page ne contient qu'un système
+# (systemMaxPerPage) : sans cela, une page suivante ou un mouvement moins fourni
+# en afficherait deux, superposés dans la vue paginée.
+loadMovement = (movementId, document, loadToken = null) ->
+  settings = document.réglages ? {}
+  mode = settings.mode
+  options = renderOptions document
   engine.setOptions options
-  loaded = engine.load xmlString
+  loaded = engine.load document
   unless loaded
     self.postMessage {
       type: "error"
@@ -409,50 +466,47 @@ loadMovement = (movementId, xmlString, pageWidth, pageHeight, scale = 40, textSi
       message: "Failed to load movement data"
     }
     return
-  pageCount = engine.pageCount()
-  # Page 1 déjà rendue par la détection : elle est renvoyée telle quelle plutôt
+  # La timeline doit venir de la même entrée que la gravure (source d'origine
+  # ou représentation) : le signaler au registre des sources avant toute
+  # demande de lecture.
+  setSourceUseSource document
+  mv = {
+    loaded: true
+    document
+    options
+    sourceId: document.sourceId
+    measureStart: document.measureStart ? 0
+    measureEnd: document.measureEnd ? null
+    pageCount: 0
+    pageOffset: 0
+    pageByWrittenIndex: []
+    verovioIdByWrittenIndex: []
+    pageByMeasure: []
+  }
+  refreshPageIndex movementId, mv
+  # Mode détecté sur la première page : elle est renvoyée telle quelle plutôt
   # que rendue une seconde fois.
   firstPageSvg = null
   unless mode in ["horizontal", "vertical"]
-    firstPageSvg = if pageCount > 0 then engine.renderPage(1) else null
+    firstPageSvg = if mv.pageCount > 0 then engine.renderPage(1 + mv.pageOffset) else null
     mode = if systemCount(firstPageSvg) <= 1 then "horizontal" else "vertical"
-    if mode is "horizontal" and pageCount > 0
-      options.systemMaxPerPage = 1
-      engine.relayout renderOptions(Object.assign({}, base, {systemMaxPerPage: 1}), xmlString)
-      pageCount = engine.pageCount()
+    if mode is "horizontal" and mv.pageCount > 0
+      options = renderOptions document, {mode: "horizontal"}
+      engine.setOptions options
+      engine.relayout options
+      mv.options = options
+      refreshPageIndex movementId, mv
       firstPageSvg = null
-  mv = {
-    pageCount
-    loaded: true
-    xml: xmlString
-    options
-    sourceId
-    measureStart
-    measureEnd
-  }
   mv.loadSeq = ++movementLoadSeq
   mv.loadToken = loadToken
-  # Pont mesure écrite -> page : `timemap()` de l'interface de rendu, construit
-  # ici, sur le mouvement (indices locaux), une fois pour toutes.
-  # `pageByWrittenIndex` est la carte compacte du suivi (une entrée par mesure
-  # gravée) ; `pageByMeasure` est indexée par ordinal de mesure écrite et sert
-  # à l'indicateur et au saut (voir buildPageIndex).
-  try
-    pageIndex = buildPageIndex movementId, mv
-    mv.pageByWrittenIndex = pageIndex.pages
-    mv.verovioIdByWrittenIndex = pageIndex.ids
-    mv.pageByMeasure = pageIndex.pageByMeasure
-  catch err
-    mv.pageByWrittenIndex = []
-    mv.verovioIdByWrittenIndex = []
-    mv.pageByMeasure = []
-    console.warn "Pont mesure→page indisponible (mouvement #{movementId}) : #{err.message or err}"
   movements[movementId] = mv
+  pageCount = mv.pageCount
   # Les données de lecture dépendent du contenu chargé : recharger invalide
+  # leurs marqueurs et leurs segments.
   invalidatePlaybackCache movementId
   currentMovement = movementId
   # Only the first pages are pushed now; the rest are rendered on demand
-  # (renderMovementPage), so a big file is not rendered and cached entirely
+  # (renderMovementPage), so a big file is not rendered and cached entirely.
   pushed = Math.min pageCount, 2
   self.postMessage {
     type: "movementLoaded"
@@ -463,10 +517,10 @@ loadMovement = (movementId, xmlString, pageWidth, pageHeight, scale = 40, textSi
     loadToken
     # Pont mesure écrite (indice local 0-basé) -> page locale 1-basée, pour
     # l'indicateur et le saut de mesure. Tableau vide si le pont a échoué.
-    pageByWrittenIndex: mv.pageByWrittenIndex ? []
+    pageByWrittenIndex: mv.pageByWrittenIndex
     # Carte indexée par ordinal de mesure écrite (longueur = mesures du
     # mouvement, trous comblés) : c'est elle qui donne l'indicateur et le saut.
-    pageByMeasure: mv.pageByMeasure ? []
+    pageByMeasure: mv.pageByMeasure
   }
   if pushed > 0
     for page in [1..pushed]
@@ -474,6 +528,24 @@ loadMovement = (movementId, xmlString, pageWidth, pageHeight, scale = 40, textSi
         self.postMessage {type: "svg", movementId, page, loadToken, svg: firstPageSvg}
       else
         postPage movementId, page
+
+# Construit le pont mesure -> page et, quand scoretk grave le fichier entier,
+# la fenêtre de pages locale du mouvement. Routines communes aux deux moteurs.
+refreshPageIndex = (movementId, mv) ->
+  try
+    pageIndex = buildPageIndex movementId, mv
+    mv.pageByWrittenIndex = pageIndex.pages
+    mv.verovioIdByWrittenIndex = pageIndex.ids
+    mv.pageByMeasure = pageIndex.pageByMeasure
+    mv.pageCount = pageIndex.count
+    mv.pageOffset = pageIndex.offset
+  catch err
+    mv.pageByWrittenIndex = []
+    mv.verovioIdByWrittenIndex = []
+    mv.pageByMeasure = []
+    mv.pageCount = engine.pageCount()
+    mv.pageOffset = 0
+    console.warn "Pont mesure→page indisponible (mouvement #{movementId}) : #{err.message or err}"
 
 # Switch to a different movement if needed
 switchToMovement = (movementId) ->
@@ -483,7 +555,7 @@ switchToMovement = (movementId) ->
     return false
   # Reload the movement data only if movement changed
   engine.setOptions mv.options
-  loaded = engine.load mv.xml
+  loaded = engine.load mv.document
   unless loaded
     return false
   currentMovement = movementId
@@ -609,9 +681,10 @@ xmlTagText = (xml, tag) ->
   decodeXmlText match[1].replace(/<[^>]*>/g, "").trim()
 
 # Libellés de voix et nombre de portées, avec exactement la logique de
-# partLabels() / applyPartSizes() côté page. Le XML du mouvement est conservé
-# dans movements[id].xml, mais DOMParser n'est pas disponible en Web Worker :
-# on extrait uniquement score-part, part-name, part-abbreviation et staves.
+# partLabels() / applyPartSizes() côté page. La représentation du mouvement est
+# conservée dans movements[id].document.representation, mais DOMParser n'est pas
+# disponible en Web Worker : on extrait uniquement score-part, part-name,
+# part-abbreviation et staves.
 readPartInfo = (xmlString) ->
   parts = []
   labels = {}
@@ -741,13 +814,14 @@ programsByPartId = (xml, programsByLabel) ->
   result
 
 # Exporte la source complète (toutes ses voix) vers un format que scoretk sait
-# écrire, après application des choix d'instrument de l'utilisateur. Les octets
-# du MusicXML complet sont ceux enregistrés par registerSource, pas le
-# mouvement élagué du rendu.
+# écrire, après application des choix d'instrument de l'utilisateur. Les choix
+# sont écrits dans la représentation : un instrument par partie, indépendamment
+# du format d'origine et de ce que le moteur de rendu consomme.
 exportSource = (sourceId, to, programsByLabel) ->
-  source = sources[sourceId]
-  return Promise.reject new Error "Source #{sourceId} inconnue dans le worker" unless source
-  xml = replaceMidiPrograms source.xml, programsByPartId(source.xml, programsByLabel)
+  entry = sources[sourceId]
+  return Promise.reject new Error "Source #{sourceId} inconnue dans le worker" unless entry
+  xml = replaceMidiPrograms entry.representation,
+    programsByPartId(entry.representation, programsByLabel)
   loadScoretk().then (api) ->
     bytes = api.convert new TextEncoder().encode(xml), {from: 'musicxml', to}
     throw new Error "scoretk n'a produit aucun octet pour #{to}" unless bytes?
@@ -791,20 +865,44 @@ buildTrackMap = (midiBase64, staffLabels, staffSequence) ->
 
 # --- Source complète et pont mesure -> page ---------------------------------
 
-# Enregistre la source complète (MusicXML converti), par sourceId. Le MIDI
-# scoretk est global au fichier : le mouvement élagué ne suffit pas, sinon les
-# voix masquées disparaîtraient du mapping et redeviendraient audibles.
-registerSource = (sourceId, xml) ->
-  return unless sourceId? and typeof xml is 'string'
+# Enregistre une source complète (source d'origine + représentation), par
+# sourceId. Le MIDI scoretk est global au fichier : le mouvement élagué ne
+# suffit pas, sinon les voix masquées disparaîtraient du mapping et
+# redeviendraient audibles.
+registerSource = (sourceId, data) ->
+  return unless sourceId? and data?.source? and typeof data.representation is 'string'
+  src = data.source
   sources[sourceId] ?= {
-    xml
-    bytes: new TextEncoder().encode xml
+    source: {
+      bytes: asBytes src.bytes
+      from: src.from
+      includes: src.includes
+    }
+    representation: data.representation
+    useSource: data.useSource is true
+    generation: 0
   }
 
-# Nombre de mesures écrites d'un fragment MusicXML (première partie : toutes
-# les parties ont le même nombre de mesures).
-countWrittenMeasures = (xml) ->
-  match = String(xml ? "").match /<part(?:\s[^>]*)?>([\s\S]*?)<\/part>/i
+# La timeline doit être calculée sur la même entrée que la gravure : un
+# changement de réglage qui force le chemin de la représentation (voix masquées,
+# découpage) invalide les données de lecture déjà calculées.
+setSourceUseSource = (document) ->
+  entry = sources[document.sourceId]
+  return unless entry?
+  wanted = document.useSource is true
+  return if entry.useSource is wanted
+  entry.useSource = wanted
+  entry.generation = (entry.generation ? 0) + 1
+  prefix = "#{document.sourceId}:"
+  for own key of sourcePlayback
+    delete sourcePlayback[key] if key.startsWith prefix
+  for own key of sourcePlaybackPending
+    delete sourcePlaybackPending[key] if key.startsWith prefix
+
+# Nombre de mesures écrites d'une représentation (première partie : toutes les
+# parties ont le même nombre de mesures).
+countWrittenMeasures = (representation) ->
+  match = String(representation ? "").match /<part(?:\s[^>]*)?>([\s\S]*?)<\/part>/i
   return 0 unless match
   (match[1].match(/<measure(?=[\s>])/g) ? []).length
 
@@ -815,20 +913,52 @@ countWrittenMeasures = (xml) ->
 # carte compacte utilisée par le suivi de lecture (indexée par entrée du
 # timemap, pas par ordinal). `measures` de la carte indexée garde l'ordinal de
 # chaque mesure gravée, et `buildMeasureMap` comble les mesures sans entrée.
-# Les mesures restées sans page dans la carte indexée sont signalées.
+#
+# Quand scoretk a gravé le fichier entier, le timemap est global : on ramène
+# ses pages et ses ids à la fenêtre du mouvement avant de les envoyer à la
+# page. Le pont reste ainsi exprimé en pages locales 1-basées pour les deux
+# moteurs, sans dupliquer la logique de suivi.
 buildPageIndex = (movementId, mv) ->
-  {ids, pages, measures} = engine.timemap(mv.measureStart ? 0)
-  written = countWrittenMeasures mv.xml
-  pageByMeasure = buildMeasureMap measures, written
-  # Un multi-repos replié n'a pas d'entrée au timemap : l'écart entre la carte
-  # compacte (`pages`) et le nombre de mesures écrites est normal. On ne
-  # signale que les mesures restées sans page dans la carte indexée.
+  document = mv.document
+  start = mv.measureStart ? 0
+  stop = mv.measureEnd ? null
+  offset = if document.useSource then 0 else start
+  {ids, pages, ordinals, measures} = engine.timemap offset
+  written = countWrittenMeasures document.representation
+  globalMap = buildMeasureMap measures, written
+  if document.useSource
+    allOrdinals = ordinals ? []
+    indices = (i for ordinal, i in allOrdinals when ordinal >= start and (not stop? or ordinal < stop))
+    selectedPages = (pages[i] for i in indices when pages[i]?)
+    firstPage = if selectedPages.length > 0 then Math.min(selectedPages...) else 1
+    toLocal = (page) -> if page? then page - firstPage + 1 else null
+    localIds = (ids[i] for i in indices)
+    localPages = (toLocal pages[i] for i in indices)
+    localMap = []
+    for ordinal in [start...globalMap.length] when (not stop? or ordinal < stop)
+      localMap.push toLocal globalMap[ordinal]
+    count = (new Set(page for page in localMap when page?)).size
+    # Un seul mouvement : la pagination du moteur est la bonne, y compris si
+    # une page ne porte aucune mesure gravée. Les bornes ne servent alors qu'à
+    # vérifier la cohérence du pont.
+    count = engine.pageCount() if count is 0 or (start is 0 and not stop?)
+    offset = firstPage - 1 if count > 0
+    warnIncomplete movementId, localMap, localPages.length, written
+    {pages: localPages, ids: localIds, pageByMeasure: localMap, count, offset}
+  else
+    warnIncomplete movementId, globalMap, pages.length, written
+    {pages, ids, pageByMeasure: globalMap, count: engine.pageCount(), offset: 0}
+
+# Un multi-repos replié n'a pas d'entrée au timemap : l'écart entre la carte
+# compacte et le nombre de mesures écrites est normal. Seules les mesures
+# restées sans page dans la carte indexée sont signalées.
+warnIncomplete = (movementId, pageByMeasure, engraved, written) ->
   unresolved = 0
   unresolved += 1 for page in pageByMeasure when not page?
   if unresolved > 0
     console.warn "Pont mesure→page incomplet (mouvement #{movementId}) : " +
-      "#{unresolved} mesure(s) sans page, #{pages.length} gravée(s) / #{written} écrite(s)"
-  {pages, ids, pageByMeasure}
+      "#{unresolved} mesure(s) sans page, #{engraved} gravée(s) / #{written} écrite(s)"
+  unresolved
 
 # Carte indexée par ordinal de mesure écrite (0-basé), de la longueur du
 # mouvement. Une mesure absente du timemap — silence multiple replié, mesure
@@ -877,23 +1007,36 @@ sourcePlaybackKey = (sourceId, linearRepeats) ->
   "#{sourceId}:#{if linearRepeats then 'linear' else 'expanded'}"
 
 # MIDI + timeline scoretk pour une source et un mode, calculés une seule fois.
-# Le MusicXML n'est pas joint : il est identique dans les deux modes.
+# La timeline est calculée exactement sur l'entrée que scoretk grave : les octets
+# et le format d'origine, ou la représentation quand un réglage impose ce
+# chemin. Les ids de la lecture sont donc ceux du SVG affiché.
 loadSourcePlayback = (sourceId, linearRepeats) ->
   key = sourcePlaybackKey sourceId, linearRepeats
   return Promise.resolve sourcePlayback[key] if sourcePlayback[key]
   return sourcePlaybackPending[key] if sourcePlaybackPending[key]
-  source = sources[sourceId]
-  unless source
+  entry = sources[sourceId]
+  unless entry
     return Promise.reject new Error "Source #{sourceId} inconnue dans le worker"
+  generation = entry.generation ? 0
+  if entry.useSource
+    bytes = entry.source.bytes
+    options = {from: entry.source.from, expandRepeats: not linearRepeats}
+    delete options.from unless entry.source.from?
+    if entry.source.includes?
+      includes = {}
+      for path, data of entry.source.includes
+        includes[path] = asBytes data
+      options.includes = includes
+  else
+    bytes = new TextEncoder().encode entry.representation
+    options = {from: 'musicxml', expandRepeats: not linearRepeats}
   promise = loadScoretk()
     .then (api) ->
-      result = api.convertWithTimeline source.bytes,
-        from: 'musicxml'
-        expandRepeats: not linearRepeats
+      result = api.convertWithTimeline bytes, options
       unless result?.midi and result?.timeline
         throw new Error "scoretk n'a produit ni MIDI ni timeline pour la source #{sourceId}"
       midi = encodeBase64 result.midi
-      {parts, staves} = readPartInfo source.xml
+      {parts, staves} = readPartInfo entry.representation
       staffLabels = (part.label for part in parts)
       staffSequence = []
       for part in parts
@@ -906,11 +1049,13 @@ loadSourcePlayback = (sourceId, linearRepeats) ->
         # Tempo initial du FICHIER (la timeline scoretk est globale à la
         # source) : sa carte de tempo commence toujours au tick 0. `explicit`
         # distingue une indication réelle du défaut implicite de 120 BPM.
-        fileTempo: timelineApi.fileTempoInfo result.timeline, source.xml
+        # L'unité est lue dans la représentation MusicXML, quel que soit le
+        # format d'origine gravé.
+        fileTempo: timelineApi.fileTempoInfo result.timeline, entry.representation
         staffLabels
         trackMap: buildTrackMap midi, staffLabels, staffSequence
       }
-      sourcePlayback[key] = data
+      sourcePlayback[key] = data if (sources[sourceId]?.generation ? 0) is generation
       data
   promise.then ((-> delete sourcePlaybackPending[key])), ((-> delete sourcePlaybackPending[key]))
   sourcePlaybackPending[key] = promise
@@ -1030,11 +1175,13 @@ buildPlaybackData = (movementId, linearRepeats = false, measureStart, measureEnd
           mark.id = key
         else if previousVid?
           mark.id = previousVid
-      if renderEngine is "scoretk"
-        # Le SVG scoretk nomme ses mesures p{part}-m{ordinal local} ; la
-        # timeline et le pont utilisent l'ordinal global au fichier. Ramener
-        # l'id au repère local pour que getElementById et le surlignage
-        # trouvent la mesure affichée (multi-repos compris, par repli).
+      if renderEngine is "scoretk" and not mv.document.useSource
+        # Le SVG scoretk d'un mouvement découpé nomme ses mesures
+        # p{part}-m{ordinal local} ; la timeline et le pont utilisent l'ordinal
+        # global au fichier. Ramener l'id au repère local pour que
+        # getElementById et le surlignage trouvent la mesure affichée
+        # (multi-repos compris, par repli). Quand le fichier entier est gravé,
+        # les ids sont déjà globaux des deux côtés : aucun décalage.
         for mark in marks
           suffix = /-m(\d+)$/.exec String(mark.id)
           continue unless suffix?
@@ -1212,7 +1359,7 @@ handleMessage = (e) ->
               }
 
       when "registerSource"
-        registerSource e.data.sourceId, e.data.xml
+        registerSource e.data.sourceId, e.data
 
       when "convertScoretk"
         { id, bytes, name, includes } = e.data
@@ -1295,23 +1442,8 @@ handleMessage = (e) ->
         clearMovements e.data.keepSources
 
       when "loadMovement"
-        {
-          movementId
-          xmlString
-          pageWidth
-          pageHeight
-          scale
-          textSize
-          transpose
-          sourceId
-          measureStart
-          measureEnd
-          scrollMode
-          hideEmptyStaves
-          loadToken
-          partSizes
-        } = e.data
-        loadMovement movementId, xmlString, pageWidth, pageHeight, scale, textSize, sourceId, measureStart, measureEnd, transpose, scrollMode, hideEmptyStaves, loadToken, partSizes
+        {movementId, document, loadToken} = e.data
+        loadMovement movementId, document, loadToken
 
       when "renderMovementPage"
         {
