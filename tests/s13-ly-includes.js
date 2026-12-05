@@ -184,7 +184,7 @@ async function runPage(browser, url, pageName, results) {
     const logs = sourceLogs(page);
     try {
       await L.waitReady(page);
-      await L.importFile(page, path.join(DIR, 'partituer.ly'));
+      await L.importFile(page, path.join(__dirname, 'fixtures', 'petit-essai.ly'));
       await L.waitFirstSvg(page, 180000);
       await L.waitBackgroundLoaded(page, 300000);
       const entry = await dbEntry(page);
