@@ -108,7 +108,9 @@ representationVerovio = (source) ->
   else if typeof source.data is "string"
     Promise.resolve source.data
   else if /\.mxl$/i.test source.name
-    Promise.resolve().then -> window.__musicaMxl.extractMxl source.data
+    # Le paquet est dézippé depuis les octets de la source : l'entrée explicite
+    # ne garde pas le tampon d'origine, seulement sa copie.
+    Promise.resolve().then -> window.__musicaMxl.extractMxl source.bytes.buffer
   else if source.from?
     unless window.__musicaScoretkAvailable
       return Promise.reject new Error "import de ce format indisponible : paquet scoretk absent de cette version"
