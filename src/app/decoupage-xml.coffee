@@ -149,6 +149,19 @@ partLabels = (doc) ->
     labels[id] = label
   labels
 
+# Indices des voix masquées dans l'ordre des `score-part` de la représentation,
+# qui est aussi celui des parties lues par scoretk (comme pour `partSizes`).
+# Une seule table des libellés : partLabels, partagée avec le masquage Verovio.
+# Toutes les voix masquées -> aucune exclusion : une partition sans portée ne
+# doit jamais être affichée (même garde que applyPartsSettings).
+indicesPartsMasquees = (doc, hidden = hiddenParts) ->
+  return [] unless doc? and hidden.size > 0
+  labels = partLabels doc
+  parts = Array.from doc.querySelectorAll "score-part"
+  indices = (i for part, i in parts when hidden.has labels[part.getAttribute "id"])
+  return [] if indices.length is parts.length
+  indices
+
 # Vrai si un des score-part retirés appartient à un <part-group>. Le groupe
 # perd alors un membre, et s'il les perd tous il ne contient plus aucune
 # partie : Verovio rend les pages mais n'émet plus de timemap du tout

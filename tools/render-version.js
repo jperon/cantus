@@ -75,7 +75,9 @@ function renderVersion({
   const label = version.replace(/[^A-Za-z0-9._-]/g, '_');
   // r2 : scoretk grave la source d'origine ; les pages r1 proviennent du
   // détour par le MusicXML et ne doivent jamais être resservies.
-  return `r2-${label}-${hash.digest('hex').slice(0, 16)}`;
+  // r3 : le découpage et les voix masquées sont aussi gravés depuis la source ;
+  // les pages r2 de ces variantes venaient de la représentation découpée.
+  return `r3-${label}-${hash.digest('hex').slice(0, 16)}`;
 }
 
 module.exports = { renderVersion, scoretkVersion, RENDER_SOURCES, DEFAULT_ENGINE_FILES };

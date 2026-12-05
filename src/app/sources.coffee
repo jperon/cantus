@@ -169,23 +169,19 @@ ensureSource = (index, token) ->
         sourceCache.set index, info
         info
 
-# scoretk grave la source d'origine tant qu'aucune transformation sans option
-# `engrave` n'est active. Ces cas passent encore par la représentation ; ils
-# sont énumérés ici, une seule fois, et commentés dans le rapport :
-#   - découpage en mouvements (pas d'option de mesure pour engrave) ;
-#   - voix masquées (pas d'option de masquage pour engrave) ;
-#   - gabc de la vue classique (texte réécrit avant conversion).
-sourceDirectePossible = (info, hidden = hiddenParts) ->
+# scoretk grave la source d'origine : `measureRange` découpe les mouvements et
+# `excludeParts` masque les voix, sans réécrire la représentation. Seul reste
+# le gabc de la vue classique, dont le texte est réécrit avant conversion.
+sourceDirectePossible = (info) ->
   return false unless info?.source?.bytes?
   return false if info.gabc
-  return false if (info.splitInfo?.splitPoints ? []).length > 0
-  return false if hidden.size > 0
   true
 
 # Document d'un mouvement : source d'origine + représentation + réglages.
 # C'est la seule unité échangée avec le worker ; chaque moteur y prend ce qu'il
 # consomme. Quand scoretk grave la source, la représentation complète est tout
-# de même jointe (parties, mesures, tempo initial) : elle n'est pas découpée.
+# de même jointe (parties, mesures, tempo initial) : elle n'est pas découpée,
+# le découpage et les voix masquées passant par les options d'engravement.
 documentMouvement = (info, localIndex, sourceId, pageWidth, pageHeight, mode) ->
   # Verovio ne consomme jamais la source : sa vue garde le découpage et les
   # réglages écrits dans sa représentation, exactement comme avant.
@@ -196,11 +192,15 @@ documentMouvement = (info, localIndex, sourceId, pageWidth, pageHeight, mode) ->
     extractMovement info.splitInfo, localIndex,
       sizesInRepresentation: renderEngine is "verovio"
   bounds = info.splitInfo?.bounds ? []
+  # Les libellés masqués sont convertis une seule fois, depuis la
+  # représentation complète : l'ordre des parties est celui que scoretk lit.
+  excludeParts = indicesPartsMasquees info.splitInfo?.doc, hiddenParts
   {
     source: info.source
     sourceId
     representation
     useSource
+    excludeParts
     measureStart: bounds[localIndex] ? 0
     measureEnd: bounds[localIndex + 1] ? null
     réglages: {

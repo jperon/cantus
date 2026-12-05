@@ -187,13 +187,13 @@ scoretkFrom = self.__musicaFormats?.scoretkFrom
 # pageCount, renderPage, relayout, pageOfElement (pages 1-basées ou null) et
 # timemap. Tout ce qui est commun (réglages, découpage, pagination, caches,
 # suivi) est traité autour de cette interface ; un moteur ne choisit que ce
-# qu'il consomme : la source d'origine pour scoretk (quand aucune
-# transformation ne l'en empêche), la représentation pour Verovio.
+# qu'il consomme : la source d'origine pour scoretk (le découpage et les voix
+# masquées étant des options de gravure), la représentation pour Verovio.
 # `timemap` renvoie {ids, pages, ordinals, measures} : `ids`/`pages`/`ordinals`
 # forment la liste compacte des mesures gravées qui ont du contenu (le suivi de
 # lecture s'en sert), `measures` la liste {ordinal, page 1-basée} de toutes les
 # mesures gravées ; `buildPageIndex` en déduit la carte indexée complète et,
-# quand scoretk grave le fichier entier, la fenêtre de pages du mouvement.
+# quand scoretk grave une plage du fichier, la fenêtre de pages du mouvement.
 # `free` libère le handle scoretk ; le toolkit Verovio est partagé par le
 # Worker et n'a rien à libérer ici.
 
@@ -254,9 +254,11 @@ class ScoretkEngine
   setOptions: (options) -> @options = Object.assign {}, options
 
   # scoretk consomme les octets d'origine (avec leur format et leurs includes)
-  # quand le document le permet. Les transformations sans option `engrave`
-  # passent encore par la représentation : voir sourceDirectePossible côté
-  # page. Le handle est unique : libérer le précédent avant d'en créer un autre.
+  # quand le document le permet : le découpage et le masquage des voix sont des
+  # options de gravure, non des réécritures de la représentation. Seul le gabc
+  # de la vue classique passe encore par la représentation (voir
+  # sourceDirectePossible côté page). Le handle est unique : libérer le
+  # précédent avant d'en créer un autre.
   load: (document) ->
     @handle?.free()
     @handle = null
@@ -269,6 +271,13 @@ class ScoretkEngine
         for path, data of document.source.includes
           includes[path] = asBytes data
         options.includes = includes
+      # Bornes 0-basées du fichier entier, comme les ordinaux et les ids de la
+      # timeline : `end` est exclusif. Une dernière mesure sans borne utilise
+      # le nombre total de mesures de la représentation complète.
+      start = document.measureStart ? 0
+      stop = document.measureEnd ? countWrittenMeasures document.representation
+      options.measureRange = {start, end: stop} if isFinite(start) and isFinite(stop) and start < stop
+      options.excludeParts = document.excludeParts if document.excludeParts?.length > 0
     else
       bytes = new TextEncoder().encode document.representation
       options.from = "musicxml"
@@ -298,9 +307,10 @@ class ScoretkEngine
     page + 1  # 0-basé côté scoretk
   # scoretk n'a pas de renderToTimemap : la layout JSON porte les ids de note
   # (m{n}-s…), dont on tire l'ordinal de mesure, la page de chaque note, et les
-  # mesures gravées (même sans note : silence, mesure vide). `measures` sert à
-  # la carte indexée par ordinal, `ids`/`pages` restent la liste compacte du
-  # suivi. pageOfElement fait la jointure id -> page demandée par le suivi.
+  # mesures gravées (même sans note : silence, mesure vide). Ces ordinaux sont
+  # ceux du fichier entier, y compris avec `measureRange`. `measures` sert à la
+  # carte indexée par ordinal, `ids`/`pages` restent la liste compacte du suivi.
+  # pageOfElement fait la jointure id -> page demandée par le suivi.
   timemap: (measureStart = 0) ->
     return {ids: [], pages: [], ordinals: [], measures: []} unless @handle?
     layouts = JSON.parse @handle.layout()
@@ -322,8 +332,10 @@ class ScoretkEngine
         match = /^m(\d+)-/.exec String(note.id ? "")
         continue unless match
         ordinal = parseInt match[1], 10
-        # Les ids de la timeline scoretk sont globaux au fichier, ceux du SVG
-        # sont locaux au mouvement : décale les ids du pont de measureStart.
+        # Les ids de la timeline scoretk sont globaux au fichier. Avec une plage,
+        # l'ordinal de la layout l'est déjà et measureStart vaut 0 ; avec une
+        # représentation extraite, la layout repart de zéro et il faut le
+        # décaler pour retrouver l'ordinal du fichier.
         id = "p0-m#{ordinal + measureStart}"
         continue if seen.has id
         seen.add id
@@ -884,8 +896,8 @@ registerSource = (sourceId, data) ->
   }
 
 # La timeline doit être calculée sur la même entrée que la gravure : un
-# changement de réglage qui force le chemin de la représentation (voix masquées,
-# découpage) invalide les données de lecture déjà calculées.
+# changement de réglage qui force le chemin de la représentation (seul le gabc
+# de la vue classique) invalide les données de lecture déjà calculées.
 setSourceUseSource = (document) ->
   entry = sources[document.sourceId]
   return unless entry?
@@ -914,10 +926,10 @@ countWrittenMeasures = (representation) ->
 # timemap, pas par ordinal). `measures` de la carte indexée garde l'ordinal de
 # chaque mesure gravée, et `buildMeasureMap` comble les mesures sans entrée.
 #
-# Quand scoretk a gravé le fichier entier, le timemap est global : on ramène
-# ses pages et ses ids à la fenêtre du mouvement avant de les envoyer à la
-# page. Le pont reste ainsi exprimé en pages locales 1-basées pour les deux
-# moteurs, sans dupliquer la logique de suivi.
+# Quand scoretk a gravé une plage du fichier, le timemap garde les ordinaux et
+# les ids globaux : on ramène ses pages et ses ids à la fenêtre du mouvement
+# avant de les envoyer à la page. Le pont reste ainsi exprimé en pages locales
+# 1-basées pour les deux moteurs, sans dupliquer la logique de suivi.
 buildPageIndex = (movementId, mv) ->
   document = mv.document
   start = mv.measureStart ? 0
