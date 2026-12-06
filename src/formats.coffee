@@ -43,10 +43,12 @@ FORMATS = [
   # src/app/gregorien.coffee et src/app/sources.coffee). `direct: true` le
   # garde importable même dans une version sans scoretk.
   {label: 'GABC', extensions: ['gabc'], direct: true, scoretk: true, from: {gabc: 'gabc'}}
-  # CapXML de Capella (.capx, archive) et Finale (.musx) : scoretk sait lire
-  # les deux et écrire le premier seulement (voir `formats()` du paquet).
+  # CapXML de Capella (.capx, archive) et Finale (.musx archive, .mus binaire) :
+  # scoretk sait lire les trois et écrire le premier seulement (voir `formats()`
+  # du paquet). Le binaire précède souvent 2012 et `detect` ne le reconnaît pas
+  # toujours : le `from` vient de l'extension, comme pour .musx, sans repli.
   {label: 'CapXML', extensions: ['capx'], scoretk: true, from: {capx: 'capx'}}
-  {label: 'Finale', extensions: ['musx'], scoretk: true, from: {musx: 'musx'}}
+  {label: 'Finale', extensions: ['musx', 'mus'], scoretk: true, from: {musx: 'musx', mus: 'mus'}}
 ]
 
 # Types MIME des formats. `extensions` : ce qu'un fichier de ce type peut être
@@ -60,7 +62,7 @@ MIME_TYPES = [
   {type: 'text/xml', extensions: ['xml'], fallback: 'xml'}
   {type: 'application/xml', extensions: ['xml'], fallback: 'xml'}
   {type: 'application/x-musescore', extensions: ['mscz', 'mscx'], fallback: 'mscx'}
-  {type: 'application/octet-stream', extensions: ['mscz', 'mscx']}
+  {type: 'application/octet-stream', extensions: ['mscz', 'mscx', 'mus']}
   {type: 'application/zip', extensions: ['mxl', 'capx', 'musx'], fallback: 'mxl', fileHandler: false}
   {type: 'audio/x-musescore', extensions: ['mscx'], fallback: 'mscx', fileHandler: false}
   {type: 'text/x-lilypond', extensions: ['ly', 'lilypond'], fallback: 'ly'}
@@ -70,8 +72,10 @@ MIME_TYPES = [
   {type: 'audio/midi', extensions: ['mid', 'midi'], fallback: 'mid'}
   {type: 'audio/x-midi', extensions: ['mid', 'midi'], fallback: 'mid'}
   {type: 'application/vnd.capella.capx', extensions: ['capx'], fallback: 'capx'}
-  # Le nom MIME est écrit dans le commentaire des archives .musx.
-  {type: 'application/vnd.makemusic.notation', extensions: ['musx'], fallback: 'musx'}
+  # Le nom MIME est écrit dans le commentaire des archives .musx ; les anciens
+  # fichiers .mus binaires relèvent du même type Finale, et du type générique
+  # octet-stream quand le système ne connaît pas mieux.
+  {type: 'application/vnd.makemusic.notation', extensions: ['musx', 'mus'], fallback: 'musx'}
 ]
 
 baseExtensions = []
