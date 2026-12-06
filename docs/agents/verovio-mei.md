@@ -151,6 +151,38 @@ La règle « Taille du texte » reste vérifiée par le scénario existant
 `s21-accords-taille.js` (commit f508a6e) : accords et indications écrites
 suivent bien `lyricSize`, la portée ne bouge pas.
 
+## Glyphe de tempo et taille du texte (2026-12-06)
+
+Cause de l'écart signalé sous Verovio sur `♩ = 90` : Verovio 4.5.1 n'a aucune
+option de taille pour les glyphes SMuFL gravés dans une indication de tempo.
+Son SVG porte `font-size="720px"` sur le glyphe, quelle que soit `lyricSize`,
+tandis que la partie textuelle (« = 90 ») passe de 202 px à 708 px quand
+« Taille du texte » va de 50 % à 175 %. Ni le CSS de Cantus (le SVG gravé est
+inséré tel quel) ni le post-traitement du réglage (qui ne modifie que
+`lyricSize`) ne touchaient à ce glyphe : c'est bien la taille figée dans le SVG
+Verovio, pas une option de rendu ni une règle CSS, qui casse la proportion.
+scoretk, lui, fait varier les deux ensemble.
+
+Mesures en pixels CSS dans le navigateur headless, hauteur du glyphe divisée
+par hauteur des chiffres (bbox réelle, pas attribut `font-size`) :
+
+| Taille du texte | scoretk | Verovio avant | Verovio après |
+| --- | --- | --- | --- |
+| 50 % | 1,436 | 9,556 | 1,444 |
+| 100 % | 1,434 | 4,778 | 1,444 |
+| 150 % | 1,433 | 3,185 | 1,444 |
+| 175 % | 1,434 | 2,774 | 1,452 |
+
+Le glyphe Verovio mesurait 86 px à toutes les tailles, contre 9/18/27/31 px
+pour les chiffres. Après correctif il mesure 13/26/39/45 px et son `font-size`
+suit celui du texte (107,87/216,27/324,14/378,07 px), dans un rapport constant
+de 0,534 issu des métriques des polices embarquées (hauteur du glyphe Leipzig
+= 2,99 × sa taille de police, hauteur du texte = 1,11 × la sienne, rapport
+visé 1,43). Le post-traitement est dans `VerovioEngine.renderPage` ;
+`s24-tempo-glyphe.js` verrouille le rapport et sa constance (16 assertions,
+0 échec), `s21-accords-taille.js` reste vert et voit désormais le glyphe passer
+de 216,27 à 324,14 px entre 100 % et 150 %.
+
 ## Tests exécutés (premier plan, un à la fois)
 
 Commande, pour chaque scénario :
@@ -167,5 +199,7 @@ SCORETK_PKG=/tmp/nix-shell.OAQNvb/claude-1000/-home-jacques-programmes-musique-c
 | `s12-export.js` | 16 assertions, 0 échec |
 | `s22-gabc-classique-direct.js` | 8 assertions, 0 échec |
 | `s15-engine.js` (bascule des moteurs) | 26 assertions, 0 échec |
+| `s24-tempo-glyphe.js` (glyphe de tempo et taille du texte) | 16 assertions, 0 échec |
+| `s3-settings.js` | 172 assertions, 4 échecs préexistants sur les accroches d'accueil (CapXML/Finale ajoutés sans mise à jour des attentes), sans rapport avec le rendu |
 
 Les tests unitaires Node exécutés en préambule par `run.sh` passent également.

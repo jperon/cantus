@@ -197,13 +197,40 @@ scoretkFrom = self.__musicaFormats?.scoretkFrom
 # `free` libère le handle scoretk ; le toolkit Verovio est partagé par le
 # Worker et n'a rien à libérer ici.
 
+# Verovio 4.5.1 n'a pas d'option de taille pour les glyphes SMuFL gravés dans
+# une indication de tempo : il leur donne un `font-size="720px"` figé dans ses
+# unités SVG, alors que le texte (« = 90 ») suit `lyricSize` (donc « Taille du
+# texte »). scoretk fait varier les deux ensemble : la hauteur du glyphe vaut
+# 1,43 fois celle des chiffres à toutes les tailles. Les polices embarquées par
+# Verovio donnent 2,99 fois la taille de police en hauteur pour le glyphe
+# Leipzig contre 1,11 pour le texte ; le rapport de tailles de police visé est
+# donc 1,43 × 1,11 / 2,99 ≈ 0,534. Ce rapport est appliqué au SVG gravé, en
+# prenant la taille du texte comme référence : le glyphe suit le réglage au lieu
+# d'être une valeur fixe, sans second réglage dans l'interface.
+TEMPO_GLYPH_FONT_RATIO = 0.534
+
+ajusteGlypheTempo = (svg) ->
+  String(svg).replace /(<g\b[^>]*\bclass="[^"]*\btempo\b[^"]*"[^>]*>)([\s\S]*?)(<\/g>)/g, (match, open, body, close) ->
+    textSize = null
+    body.replace /<tspan\b([^>]*)>/g, (tspan, attrs) ->
+      if not textSize? and not /font-family=/.test(attrs)
+        size = /font-size="([\d.]+)px"/.exec attrs
+        textSize = parseFloat(size[1]) if size?
+      tspan
+    return match unless textSize? and isFinite(textSize)
+    fontSize = Math.round(textSize * TEMPO_GLYPH_FONT_RATIO * 100) / 100
+    adjusted = body.replace /<tspan\b([^>]*)>/g, (tspan, attrs) ->
+      return tspan unless /font-family=/.test(attrs) and /font-size="[\d.]+px"/.test(attrs)
+      tspan.replace /font-size="[\d.]+px"/, "font-size=\"#{fontSize}px\""
+    open + adjusted + close
+
 class VerovioEngine
   constructor: (@tk) -> @name = "verovio"
 
   setOptions: (options) -> @tk.setOptions options
   load: (document) -> @tk.loadData document.representation
   pageCount: -> @tk.getPageCount()
-  renderPage: (page) -> @tk.renderToSVG page
+  renderPage: (page) -> ajusteGlypheTempo @tk.renderToSVG page
   relayout: (options) ->
     @tk.setOptions options if options?
     @tk.redoLayout()
