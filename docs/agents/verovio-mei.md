@@ -1,12 +1,18 @@
 # MusicXML contre MEI devant Verovio — mesure et décision
 
 Décision de l'utilisateur : Verovio doit recevoir le MEI **dès que l'aller-retour
-MEI est au moins aussi bon que MusicXML**. La remesure du 2026-12-06 avec le
-paquet scoretk livré dans `SCORETK_PKG` (corrections décrites dans
-`~/programmes/musique/scoretk/docs/agents/mei.md` §17-18) ne montre **aucune
-perte de contenu** : notes, syllabes, textes et altérations sont conservés. La
-bascule est donc **effectuée** : Verovio reçoit le MEI exporté par scoretk pour
-toutes les sources, y compris un MusicXML natif. Il n'y a aucun repli MusicXML.
+MEI est au moins aussi bon que MusicXML**. La bascule est effectuée dans cette
+branche : Verovio reçoit le MEI exporté par scoretk pour toutes les sources, y
+compris un MusicXML natif, sans repli MusicXML. Une relecture du 2026-12-06 a
+corrigé les compteurs de `tools/compare-verovio-mei.mjs` (classes d'extension,
+porteurs de barres, `mscore-beam-*`, `<repeatMark>`, infobulles). La mesure
+corrigée montre que notes, syllabes et altérations sont conservés, mais que
+quatre défauts restent ouverts : barres finales de `01- Magnificat.mscz` et
+`1grave.musx`, croches chantées ligaturées à tort (Bach m.92), quadruplage des
+sauts sur morandi, et chiffre du multi-repos non gravé par Verovio. Les trois
+premiers sont des défauts du writer MEI de scoretk ; le dernier est une limite
+de Verovio 4.5.1. `s25-verovio-mei.js` les verrouille en échec jusqu'à correction
+côté scoretk.
 
 ## Protocole
 
@@ -48,12 +54,12 @@ automatiquement une perte (voir la lecture ci-dessous).
 
 | Partition | MusicXML → MEI : écarts |
 | --- | --- |
-| `tests/fixtures/morandi-courons.ly` | verseLabels 0→5, verseTooltips 5→0, segno 1→4, fine 1→8, barMarkers 2→3, directions 3→0, visibleTexts 193→205 |
-| `tests/fixtures/morandi-courons-a-la-fete.ly` | verseLabels 0→5, verseTooltips 5→0, segno 1→4, fine 1→8, barMarkers 2→3, directions 3→0, visibleTexts 193→205 |
+| `tests/fixtures/morandi-courons.ly` | verseLabels 0→5, verseTooltips 5→0, segno 1→4, fine 1→4, barMarkers 2→3, directions 3→12, visibleTexts 193→205 |
+| `tests/fixtures/morandi-courons-a-la-fete.ly` | verseLabels 0→5, verseTooltips 5→0, segno 1→4, fine 1→4, barMarkers 2→3, directions 3→12, visibleTexts 193→205 |
 | `tests/fixtures/petit-essai.ly` | aucune différence |
 | `tests/fixtures/petit-essai.abc` | visibleTexts 4→8 |
 | `tests/fixtures/alde-friezen/fideo.ly` | pages 4→3, mNum 25→24, visibleTexts 345→336 |
-| `tests/fixtures/alde-friezen/partituer.ly` | measures 25→24, barMarkers 2→1, visibleTexts 202→200 |
+| `tests/fixtures/alde-friezen/partituer.ly` | barMarkers 2→1, visibleTexts 202→200 |
 | `tests/fixtures/gabc/kyrie.gabc` | visibleTexts 107→127 |
 | `tests/fixtures/gabc/accords.gabc` | visibleTexts 7→9 |
 | `tests/fixtures/gabc/long.gabc` | systems 21→22, mNum 20→21, visibleTexts 254→299 |
@@ -61,7 +67,7 @@ automatiquement une perte (voir la lecture ci-dessous).
 | `tests/fixtures/gabc/nabc.gabc` | visibleTexts 4→6 |
 | `tests/fixtures/gabc/kyrie.mei` | visibleTexts 107→127 |
 | `tests/fixtures/gabc/kyrie-gabc.musicxml` | visibleTexts 107→127 |
-| `tests/fixtures/scoretk/pauses-tempo.xml` | barMarkers 1→4, beams 4→11, visibleTexts 11→12 |
+| `tests/fixtures/scoretk/pauses-tempo.xml` | barMarkers 1→4, visibleTexts 11→12 |
 | `tests/fixtures/scoretk/tempo-6-8.xml` | visibleTexts 2→3 |
 | `tests/fixtures/accords-taille.xml` | aucune différence |
 | `tests/fixtures/paroles.xml` | visibleTexts 18→19 |
@@ -70,42 +76,49 @@ automatiquement une perte (voir la lecture ci-dessous).
 | `tests/fixtures/suivi-groupes.xml` | pages 2→3, visibleTexts 12→14 |
 | `tests/fixtures/capx-musx/Nu_rue_mit_sorgen.capx` | verseLabels 0→9, verseTooltips 9→0, directions 0→17, visibleTexts 604→630 |
 | `tests/fixtures/capx-musx/1grave.musx` | pages 4→3, systems 10→8, barMarkers 3→0, directions 0→1, mNum 9→7, visibleTexts 72→73 |
-| `~/.local/share/cantus/test-data/telemann/telemann-sonatas-for-two-recorders.xml` | barMarkers 2→1, beams 290→820 |
-| `~/.local/share/cantus/test-data/bach/Magnificat_Bach.xml` | pages 40→41, systems 80→81, rests 564→479, barMarkers 5→1, tempo 0→1, beams 1242→3644, flags 664→264, visibleTexts 2830→2834 |
-| `~/.local/share/cantus/test-data/downloads/Ave_Verum_Corpus_-_William_Byrd.mscz` | measures 46→45, verseTooltips 0→2, barMarkers 12→1, beams 13→15, visibleTexts 481→550 |
+| `~/.local/share/cantus/test-data/telemann/telemann-sonatas-for-two-recorders.xml` | barMarkers 2→1 |
+| `~/.local/share/cantus/test-data/bach/Magnificat_Bach.xml` | pages 40→41, systems 80→81, rests 564→479, barMarkers 5→1, tempo 0→1, beams 1242→1402, flags 664→264, visibleTexts 2830→2834 |
+| `~/.local/share/cantus/test-data/downloads/Ave_Verum_Corpus_-_William_Byrd.mscz` | verseTooltips 0→2, barMarkers 12→2, visibleTexts 481→550 |
 | `~/.local/share/cantus/test-data/magnificat/01- Magnificat.mscz` | barMarkers 5→0, tempo 0→1, visibleTexts 783→894 |
-| ly synthétique `sauts-nuances.ly` | measures 6→5, verseTooltips 0→2, fine 1→2, directions 1→0, visibleTexts 9→8 |
+| ly synthétique `sauts-nuances.ly` | verseTooltips 0→2, visibleTexts 9→8 |
 
-## Lecture : aucun contenu perdu
+## Lecture du tableau corrigé
 
-- **Notes** : aucun écart de `noteheads`, y compris sur les 27 partitions
-  (Bach, Byrd, Telemann, morandi, gabc). Les écarts de `beams`/`flags` et
-  `directions` viennent de la classe SVG des extensions MuseScore et de
-  marqueurs réécrits, pas de notes manquantes.
-- **Syllabes** : `syllables` identiques des deux côtés ; le Magnificat de Bach
-  porte 5052 `<lyric>` côté MusicXML et 5052 `<syl>` côté MEI. Les syllabes
-  vides de mélisme sont conservées.
-- **Textes** : `visibleTexts` est égal ou supérieur dans presque tous les cas.
-  Les baisses (`fideo` 345→336, `partituer` 202→200, `sauts-nuances` 9→8)
-  sont des numéros de mesure en moins gravés parce que la pagination change
-  (`pages 4→3`, `systems` moindres) : les textes écrits dans la source restent.
-- **Altérations** : les glyphes `<g class="accid"><use xlink:href="#E26x…">`
-  comptés dans les SVG sont identiques (353 sur Bach, 49 sur `01-
-  Magnificat.mscz`, 53 sur Telemann, 37 sur chaque morandi), hors dix dièses
-  supplémentaires sur Bach où le MEI gravait une alteration implicite. Les
-  `<accidental>` absents sont représentés par `@accid`, traité par la règle
-  d'état de `scoretk-core/src/model/accidentals.rs` (§18 du document scoretk).
-- **Repos de Bach** (`rests 564→479`) : le MEI replie 220 mesures de repos
-  dans 10 `<multiRest n="30"/>` et `<multiRest n="14"/>` ; les temps de repos
-  sont les mêmes, seule la gravure change. De même le `measures 46→45` de Byrd
-  est une mesure en moins gravée dans le SVG, pas une mesure absente du MEI.
-- **Gains** : numéros de couplet réellement gravés (`<label>` visible) et
-  segno/`D.S. al Fine` conservés sur morandi, texte [alt:] des accords gabc,
-  tempo rendu dans `enchainement.xml` et `01- Magnificat.mscz`.
-- Ce qui reste des différences sans perte : pagination (40→41 pages sur Bach,
-  cause `staffDef/@scale` + `lyricSize`), marqueurs de barres implicites
-  (`right="end"` n'est pas une barre double) et systèmes supplementaires sur
-  quelques gabc (les numéros de mesure gravés suivent les systèmes).
+- **Notes, syllabes, altérations** : aucun écart de `noteheads`, `syllables`
+  (5052 des deux côtés sur Bach) ou de glyphes d'altération. Aucun correctif
+  Cantus n'est nécessaire pour ces trois catégories.
+- **Textes** : `visibleTexts` est égal ou supérieur partout ; les baisses
+  (`fideo` 345→336, `partituer` 202→200, `sauts-nuances` 9→8) sont des numéros
+  de mesure en moins gravés quand la pagination change.
+- **Mesures** : les écarts `46→45`, `25→24`, `6→5` du tableau initial venaient
+  du compteur `class="measure"` exact ; les groupes portant
+  `class="measure mscore-…"` sont maintenant comptés. Aucune mesure n'est
+  perdue (captures headless dans `s25-verovio-mei.js`).
+- **Barres** : `barMarkers` compte maintenant `right="end"` et
+  `right="rptend"` (une seule barre par mesure côté MEI). Les écarts Byrd
+  (12→2), Bach (5→1) et Telemann (2→1) sont des porteurs implicites ou
+  explicites : le SVG grave les mêmes barres, y compris la finale double.
+  En revanche `01- Magnificat.mscz` (5→0), `1grave.musx` (3→0) et
+  `partituer.ly` (2→1) signalent des barres finales réellement absentes du MEI
+  : défaut du writer scoretk, verrouillé en rouge dans `s25`.
+- **Ligatures** : les `beams 290→820` de Telemann venaient des classes
+  `note mscore-beam-*` comptées comme des beams ; elles sont exclues. Le
+  `beams 1242→1402` et le `flags 664→264` de Bach sont réels : scoretk
+  reconstruit des `<beam>` sur des croches chantées que le MusicXML laissait
+  avec des drapeaux (premier écart m.92, voir `s25`).
+- **Directions / sauts** : `directions` compte aussi les `<g class="repeatMark">`
+  du MEI. Le passage 3→12 sur morandi n'est pas une perte de texte mais le
+  quadruplage de chaque marqueur (4 segnos, 4 `Fine`, 4 `D.S. al Fine`), avec
+  le mot « segno » gravé au lieu d'un glyphe : défaut du writer scoretk.
+  `fine` ne compte plus les infobulles `<title>` (1→4 au lieu de 1→8).
+- **Repos** : `rests 564→479` sur Bach vient du repli en 10 `<multiRest>`. Le
+  MEI écrit correctement `n="15"` sur le dernier multi-repos de
+  `01- Magnificat.mscz`, mais Verovio 4.5.1 grave un seul chiffre : limite de
+  Verovio, pas du writer.
+- **Gains conservés** : numéros de couplet visibles (`<label>`), texte [alt:]
+  des accords gabc, tempo rendu dans `enchainement.xml` et
+  `01- Magnificat.mscz`, pagination 40→41 sur Bach (`staffDef/@scale` +
+  `lyricSize`).
 
 L'état avant correction est décrit dans `~/programmes/musique/scoretk/docs/
 agents/mei.md` §16-18 : les cinq reculs (beams, syllabes, multi-repos, gabc,
@@ -161,7 +174,7 @@ SCORETK_PKG=/tmp/nix-shell.OAQNvb/claude-1000/-home-jacques-programmes-musique-c
 
 | Scénario | Résultat |
 | --- | --- |
-| `s25-verovio-mei.js` (bascule MEI, segno/D.S., fa# sans `<accidental>`) | 12 assertions, 0 échec (8 échecs avant correctif) |
+| `s25-verovio-mei.js` (bascule MEI, gains et défauts ouverts verrouillés) | 20 assertions, 8 échecs attendus (4 contrôles × 2 pages) |
 | `s1-import.js` | 56 assertions, 0 échec |
 | `s15-engine.js` (bascule des moteurs) | 26 assertions, 0 échec |
 | `s21-accords-taille.js` (taille du texte sous Verovio) | 10 assertions, 0 échec |

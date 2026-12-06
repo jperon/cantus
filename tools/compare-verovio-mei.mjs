@@ -94,13 +94,33 @@ const SOURCES = [
 
 const count = (text, re) => (String(text).match(re) || []).length;
 const cls = (text, name) => count(text, new RegExp('class="[^"]*\\b' + name + '\\b[^"]*"', 'g'));
+// Classe exacte d'un groupe SVG : `beam` ne doit pas compter `mscore-beam-*`,
+// ni `measure` les classes d'extension (`measure mscore-repeat-2`).
+const clsExact = (text, name) =>
+  count(text, new RegExp('<g\\b[^>]*class="(?:[^"]*\\s)?' + name + '(?:\\s[^"]*)?"', 'g'));
+
+// Barres : une seule par mesure côté MEI (les porteurs `right=` et `<barLine>`
+// se doublent parfois), les `<barline location="right">` côté MusicXML.
+function barMarkers(data) {
+  const d = String(data || '');
+  if (/<mei\b/i.test(d)) {
+    const measures = d.match(/<measure\b[^>]*>[\s\S]*?<\/measure>/g) || [];
+    return measures.filter((m) =>
+      /right="(?:end|dbl|rptend)"/i.test(m) ||
+      /<barLine\b[^>]*form="(?:end|dbl|rptend)"/i.test(m)
+    ).length;
+  }
+  const bars = d.match(/<barline\b[^>]*>[\s\S]*?<\/barline>/gi) || [];
+  return bars.filter((b) => /light-heavy|heavy-light|heavy-heavy/i.test(b)).length;
+}
+
 function features(svg, data) {
   const s = String(svg || '');
   const d = String(data || '');
   return {
     pages: 0,
     systems: count(s, /class="system"/g),
-    measures: count(s, /class="measure"/g),
+    measures: clsExact(s, 'measure'),
     noteheads: count(s, /class="notehead"/g),
     rests: count(s, /class="rest"/g),
     neumes: cls(s, 'neume'),
@@ -110,18 +130,20 @@ function features(svg, data) {
     // côté MEI ; côté MusicXML ils ne sont que dans un <title> (infobulle).
     verseLabels: count(s, /class="label"[\s\S]{0,260}?<tspan[^>]*>\s*[IVX0-9]+\.\s*<\/tspan>/g),
     verseTooltips: count(s, /<title class="labelAttr">[IVX0-9]+\.<\/title>/g),
+    // Un groupe gravé par marqueur ; les <title> d'infobulle ne comptent pas.
     segno: cls(s, 'segno'),
     coda: cls(s, 'coda'),
-    fine: count(s, />\s*[Ff]ine\s*</g),
-    barMarkers: count(d, /light-heavy|heavy-light|heavy-heavy|form="dbl"|right="end"|form="rptend"/gi),
+    fine: count(s, /<tspan[^>]*>\s*[Ff]ine\s*<\/tspan>/g),
+    barMarkers: barMarkers(d),
     dynamics: cls(s, 'dynam') + count(d, /<dynam|\\f\b|\\p\b|\\mf\b|<f>|<p>|<mf>/g),
     tempo: cls(s, 'tempo'),
     titles: cls(s, 'title'),
     harm: cls(s, 'harm'),
     chord: cls(s, 'chord'),
-    beams: cls(s, 'beam'),
+    beams: clsExact(s, 'beam'),
     flags: cls(s, 'flag'),
-    directions: cls(s, 'dir'),
+    // Le MEI encode les marqueurs de reprise en <repeatMark>, pas en <dir>.
+    directions: clsExact(s, 'dir') + clsExact(s, 'repeatMark'),
     mNum: cls(s, 'mNum'),
     visibleTexts: count(s, /<tspan font-size="\d+px">[^<]+<\/tspan>/g),
   };
