@@ -138,7 +138,8 @@ un contrat imaginé (`pauseBefore`, `from`/`to`/`offset`) ne prouve rien.
   et suivi de page/système (`src/playback.coffee`).
 - `tests/unit/scroll-target.test.js` — cible du recouvrement en systèmes
   (`src/scroll-target.coffee`) : avance/recul, n limité au nombre de systèmes
-  visibles, repli à un seul système.
+  visibles, repli à un seul système ; cible du suivi quand le système joué est
+  parmi les n derniers visibles.
 - `tests/unit/timeline.test.js` — slices de mouvement, segments de lecture,
   pauses et marqueurs de synchronisation de la timeline pure
   (`src/timeline.coffee`, non encore branchée).
