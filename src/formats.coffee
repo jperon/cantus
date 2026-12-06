@@ -63,7 +63,7 @@ MIME_TYPES = [
   {type: 'application/xml', extensions: ['xml'], fallback: 'xml'}
   {type: 'application/x-musescore', extensions: ['mscz', 'mscx'], fallback: 'mscx'}
   {type: 'application/octet-stream', extensions: ['mscz', 'mscx', 'mus']}
-  {type: 'application/zip', extensions: ['mxl', 'capx', 'musx', 'mus'], fallback: 'mxl', fileHandler: false}
+  {type: 'application/zip', extensions: ['mxl', 'capx', 'musx'], fallback: 'mxl', fileHandler: false}
   {type: 'audio/x-musescore', extensions: ['mscx'], fallback: 'mscx', fileHandler: false}
   {type: 'text/x-lilypond', extensions: ['ly', 'lilypond'], fallback: 'ly'}
   {type: 'text/vnd.abc', extensions: ['abc'], fallback: 'abc'}

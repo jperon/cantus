@@ -62,6 +62,9 @@ test('extensions CapXML et Finale (musx, mus) mappées explicitement', () => {
 test('le .mus accompagne le .musx dans les types MIME et les file_handlers', () => {
   const formats = loadFormats();
   for (const [type, exts] of Object.entries(formats.fileHandlerAccept)) {
+    // Un .mus est un binaire, jamais une archive zip : application/zip garde
+    // .musx mais pas .mus, et ne participe pas à cette parité.
+    if (type === 'application/zip') continue;
     if (exts.includes('.musx')) {
       assert.ok(exts.includes('.mus'), `${type} accepte .musx mais pas .mus`);
     }
