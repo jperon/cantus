@@ -1940,3 +1940,164 @@ body.theme-dark #transport-seek:focus-visible {
     width: 100%;
   }
 }
+/* Dialogue de choix du \score LilyPond : même langage visuel que les
+   dialogues de confirmation et d'export (panneau modal, fond assombri,
+   boutons de 44 px), mais placé au-dessus de l'écran de chargement : la
+   question est posée avant la première gravure. */
+
+#ly-score-overlay {
+  position: fixed;
+  top: 0; left: 0; right: 0; bottom: 0;
+  z-index: 110;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  box-sizing: border-box;
+  background: rgba(0,0,0,0.5);
+}
+
+#ly-score-overlay.hidden {
+  display: none;
+}
+
+#ly-score-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  max-width: 420px;
+  max-height: 100%;
+  box-sizing: border-box;
+  padding: 20px;
+  overflow-y: auto;
+  background: #fff;
+  color: #222;
+  border-radius: 12px;
+  box-shadow: 0 12px 40px rgba(0,0,0,0.3);
+}
+
+#ly-score-dialog h2 {
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.ly-score-intro {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: #444;
+}
+
+#ly-score-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ly-score-option {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.ly-score-option:has(input:checked) {
+  border-color: #333;
+  background: #f2f2f2;
+}
+
+.ly-score-option input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: #222;
+}
+
+.ly-score-option-text {
+  font-size: 14px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.ly-score-badge {
+  font-size: 12px;
+  font-weight: 600;
+  color: #333;
+  background: #e8e8e8;
+  border-radius: 6px;
+  padding: 3px 6px;
+  white-space: nowrap;
+}
+
+#ly-score-actions {
+  display: flex;
+  gap: 10px;
+}
+
+#ly-score-actions .settings-btn {
+  flex: 1;
+  min-height: 44px;
+  margin-top: 0;
+}
+
+#ly-score-confirm {
+  background: #333;
+  border-color: #333;
+  color: #fff;
+}
+
+#command-menu button.hidden {
+  display: none;
+}
+
+body.theme-sepia #ly-score-dialog {
+  background: #f4ecd8;
+  color: #2c1810;
+}
+
+body.theme-sepia .ly-score-intro,
+body.theme-sepia .ly-score-badge {
+  color: #2c1810;
+}
+
+body.theme-sepia .ly-score-option {
+  border-color: #b9a173;
+}
+
+body.theme-sepia .ly-score-option:has(input:checked) {
+  background: #e8dcc0;
+  border-color: #2c1810;
+}
+
+body.theme-dark #ly-score-dialog {
+  background: #1a1a1a;
+  color: #eee;
+}
+
+body.theme-dark .ly-score-intro {
+  color: #ccc;
+}
+
+body.theme-dark .ly-score-option {
+  border-color: #555;
+}
+
+body.theme-dark .ly-score-option:has(input:checked) {
+  background: #2e2e2e;
+  border-color: #ddd;
+}
+
+body.theme-dark .ly-score-badge {
+  color: #eee;
+  background: #3a3a3a;
+}
+
+body.theme-dark #command-menu button.hidden {
+  display: none;
+}

@@ -147,6 +147,15 @@ movementLoadTokens = new Map()  # movementId -> loadToken de la demande en cours
 playbackCache = new Map()  # "movementId:variante de voix" -> données de lecture
 pendingPlayback = new Map()  # même clé -> {resolve, reject}
 workerSources = new Set()  # sources déjà enregistrées dans le worker (XML complet)
+# Choix du `\score` LilyPond à lire, propre à une entrée de la bibliothèque :
+# {nom de source -> index lyScores}. Une clé localStorage par fichier, comme
+# les autres réglages de partition ; l'absence de clé laisse la recommandation
+# de scoretk. Les listes de candidats déjà lues servent au menu « rechoisir ».
+lyScoreChoices = {}
+lyScoreLists = {}
+lyScoreDialogToken = 0
+pendingLyScores = new Map()  # id de demande -> {resolve, reject}
+lyScoresRequestId = 0
 
 # Transport audio (lot 1) : état de la lecture du mouvement affiché.
 # position et duration sont en millisecondes ; loadToken invalide une demande
@@ -220,6 +229,7 @@ applyMovementLoaded = (movementId, mvPages, pushed, detectedMode, pageByWrittenI
   # Hide loading overlay and show the first page as soon as it arrives
   if movementId is 1
     hideLoading()
+    updateLyScoreMenuItem()
     if mvPages > 0
       # Page 1 is part of the pushed pages: display it on arrival
       requestPage(1, 1).then ->
@@ -312,6 +322,16 @@ handleWorkerMessage = (e) ->
       else
         pending.reject new Error message
 
+    when "lyScoresResult", "lyScoresError"
+      {id, scores, message} = e.data
+      pending = pendingLyScores.get id
+      return unless pending
+      pendingLyScores.delete id
+      if type is "lyScoresResult"
+        pending.resolve scores or {recommended: null, scores: []}
+      else
+        pending.reject new Error message
+
     when "formatsResult", "formatsError"
       {id, formats, message} = e.data
       pending = pendingFormats.get id
@@ -367,6 +387,28 @@ window.__musicaRenderEngineState = ->
     engine: renderEngine
     available: engravingAvailable
     worker: !!worker
+  }
+
+# Sonde de test / diagnostic : choix LilyPond mémorisés pour l'entrée courante
+# et listes de candidats déjà lues (le menu ne propose le rechoix que s'il y a
+# plus d'un candidat gravable).
+window.__musicaLyScoreState = ->
+  {
+    choices: Object.assign {}, lyScoreChoices
+    available: Object.keys(lyScoreLists).filter (name) ->
+      (lyScoreLists[name]?.scores ? []).filter((score) -> not score.midiOnly).length > 1
+    dialogOpen: not $("ly-score-overlay")?.classList.contains "hidden"
+    # Options effectivement passées aux conversions et à la gravure pour les
+    # sources déjà lues (index 0-basé de currentSources).
+    loaded: ({
+      index
+      name: info?.source?.name
+      lyScore: info?.source?.lyScore ? null
+      mei: typeof info?.mei is 'string'
+      meiLength: (info?.mei ? '').length
+      xml: typeof info?.representation is 'string'
+      xmlLength: (info?.representation ? '').length
+    } for [index, info] from (sourceCache?.entries() ? []))
   }
 
 # Calculate global page from movementId and localPage

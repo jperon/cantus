@@ -147,6 +147,7 @@ const APP_SOURCES = [
   'decoupage-xml.coffee',          // découpage MusicXML, masquage et tailles
   'gregorien.coffee',              // import gabc et notation carrée (exsurge)
   'sources.coffee',                // source et représentation, chargement des mouvements
+  'ly-score.coffee',               // choix du \score d'un fichier LilyPond
   'bibliotheque-import.coffee',    // bibliothèque, tap, import de fichiers
   'reglages-ui.coffee',            // panneau de réglages
   'export.coffee',                 // dialogue et téléchargement de l'export

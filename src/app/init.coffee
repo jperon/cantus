@@ -12,6 +12,7 @@ document.addEventListener "DOMContentLoaded", ->
   setupLibrary()
   setupSettings()
   setupExport()
+  setupLyScore()
   setupResize()
 
   # Request increased storage quota for MusicXML files

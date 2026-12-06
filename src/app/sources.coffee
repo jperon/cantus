@@ -28,12 +28,17 @@ octetsSource = (source) ->
 # Source explicite d'une entrée : aucun décodage, aucune conversion ici.
 sourceDe = (source) ->
   name = String source?.name or ""
-  {
+  src = {
     name
     bytes: octetsSource source
     from: window.__musicaFormats?.scoretkFrom? name
     includes: source?.includes
   }
+  # Le choix du \score LilyPond est une option de lecture de la source : il
+  # suit la source dans la conversion MusicXML/MEI, la gravure et le MIDI.
+  score = lyScorePourSource source
+  src.lyScore = score if typeof score is 'number'
+  src
 
 # Vue classique d'un gabc : le texte est réécrit avant gravure (accords
 # [alt:] et transposition visuelle). Le format d'entrée est forcé à `gabc`,
@@ -104,7 +109,7 @@ preparerGabcAutre = (source) ->
 # appliquées au moment de produire le document d'un mouvement.
 representationVerovio = (source) ->
   if source.from is "gabc"
-    convertScoretkToXml source.bytes.slice().buffer, source.name, source.includes, "gabc"
+    convertScoretkToXml source.bytes.slice().buffer, source.name, source.includes, "gabc", source.lyScore
   else if /\.mxl$/i.test source.name
     # Le paquet est dézippé depuis les octets de la source : l'entrée explicite
     # ne garde pas le tampon d'origine, seulement sa copie.
@@ -114,7 +119,7 @@ representationVerovio = (source) ->
       return Promise.reject new Error "import de ce format indisponible : paquet scoretk absent de cette version"
     # Un .mid ne porte pas de notation : la partition sera une transcription.
     showTranscriptionNotice() if /\.midi?$/i.test source.name
-    convertScoretkToXml source.bytes.slice().buffer, source.name, source.includes, source.from
+    convertScoretkToXml source.bytes.slice().buffer, source.name, source.includes, source.from, source.lyScore
   else
     Promise.resolve new TextDecoder().decode source.bytes
 
@@ -131,7 +136,7 @@ representationMei = (source) ->
         convertScoretkToMei new TextEncoder().encode(xml).buffer, source.name, source.includes, "musicxml"
   else
     from = source.from ? "musicxml"
-    convertScoretkToMei source.bytes.slice().buffer, source.name, source.includes, from
+    convertScoretkToMei source.bytes.slice().buffer, source.name, source.includes, from, source.lyScore
 
 # Source, représentation et découpage d'une source, gardés pour la partition
 # courante (le zoom, le redimensionnement et les voix rechargent sans
@@ -220,6 +225,7 @@ documentMouvement = (info, localIndex, sourceId, pageWidth, pageHeight, mode) ->
   excludeParts = indicesPartsMasquees info.splitInfo?.doc, hiddenParts
   {
     source: info.source
+    lyScore: info.source?.lyScore
     sourceId
     representation
     metadata
@@ -302,7 +308,10 @@ loadSources = (sources, startPage = 1) ->
   currentSources = (source for source in sources when source.role isnt "aux")
   sourceCache.clear()
   reinitialiserBascule()
-  startLoad startPage
+  # Lire les choix mémorisés avant toute conversion : un \score déjà choisi
+  # n'ouvre pas le dialogue. Les sources sans choix font l'objet d'une demande
+  # de candidats au worker, puis le chargement normal reprend.
+  preparerChoixLyScore startPage
 
 # Recharge la partition courante (redimensionnement, zoom, voix) : sources,
 # représentations et découpages restent en cache
@@ -328,6 +337,7 @@ startLoad = (startPage = 1, keepSources = false) ->
   loadPlaybackTempo()
   loadTransposition()
   loadNotationView()
+  loadLyScoreChoices()
   fileTempoRequest = null
   fileTempoError = false
   scrollPos = 0
