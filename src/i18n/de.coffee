@@ -149,6 +149,7 @@ registerLanguage 'de', 'Deutsch',
   'export.format.ly': 'LilyPond'
   'export.format.abc': 'ABC'
   'export.format.midi': 'MIDI'
+  'export.format.capx': 'CapXML'
   'export.error': 'Export fehlgeschlagen: {error}'
   'export.formatsError': 'Exportformate nicht verfügbar: {error}'
   'export.noSource': 'Keine Partitur zum Exportieren'

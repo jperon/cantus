@@ -43,6 +43,10 @@ FORMATS = [
   # src/app/gregorien.coffee et src/app/sources.coffee). `direct: true` le
   # garde importable même dans une version sans scoretk.
   {label: 'GABC', extensions: ['gabc'], direct: true, scoretk: true, from: {gabc: 'gabc'}}
+  # CapXML de Capella (.capx, archive) et Finale (.musx) : scoretk sait lire
+  # les deux et écrire le premier seulement (voir `formats()` du paquet).
+  {label: 'CapXML', extensions: ['capx'], scoretk: true, from: {capx: 'capx'}}
+  {label: 'Finale', extensions: ['musx'], scoretk: true, from: {musx: 'musx'}}
 ]
 
 # Types MIME des formats. `extensions` : ce qu'un fichier de ce type peut être
@@ -57,7 +61,7 @@ MIME_TYPES = [
   {type: 'application/xml', extensions: ['xml'], fallback: 'xml'}
   {type: 'application/x-musescore', extensions: ['mscz', 'mscx'], fallback: 'mscx'}
   {type: 'application/octet-stream', extensions: ['mscz', 'mscx']}
-  {type: 'application/zip', extensions: ['mxl'], fallback: 'mxl', fileHandler: false}
+  {type: 'application/zip', extensions: ['mxl', 'capx', 'musx'], fallback: 'mxl', fileHandler: false}
   {type: 'audio/x-musescore', extensions: ['mscx'], fallback: 'mscx', fileHandler: false}
   {type: 'text/x-lilypond', extensions: ['ly', 'lilypond'], fallback: 'ly'}
   {type: 'text/vnd.abc', extensions: ['abc'], fallback: 'abc'}
@@ -65,6 +69,9 @@ MIME_TYPES = [
   {type: 'text/plain', extensions: ['ly', 'lilypond', 'abc', 'gabc']}
   {type: 'audio/midi', extensions: ['mid', 'midi'], fallback: 'mid'}
   {type: 'audio/x-midi', extensions: ['mid', 'midi'], fallback: 'mid'}
+  {type: 'application/vnd.capella.capx', extensions: ['capx'], fallback: 'capx'}
+  # Le nom MIME est écrit dans le commentaire des archives .musx.
+  {type: 'application/vnd.makemusic.notation', extensions: ['musx'], fallback: 'musx'}
 ]
 
 baseExtensions = []

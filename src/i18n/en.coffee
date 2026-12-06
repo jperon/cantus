@@ -151,6 +151,7 @@ registerLanguage 'en', 'English',
   'export.format.ly': 'LilyPond'
   'export.format.abc': 'ABC'
   'export.format.midi': 'MIDI'
+  'export.format.capx': 'CapXML'
   'export.error': 'Export failed: {error}'
   'export.formatsError': 'Export formats unavailable: {error}'
   'export.noSource': 'No score to export'

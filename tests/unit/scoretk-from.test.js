@@ -41,6 +41,19 @@ test('extensions MuseScore, LilyPond, ABC, MIDI et GABC mappées explicitement',
   assert.strictEqual(scoretkFrom('kyrie.gabc'), 'gabc');
 });
 
+test('extensions CapXML et Finale mappées explicitement', () => {
+  const formats = loadFormats();
+  assert.strictEqual(formats.scoretkFrom('partition.capx'), 'capx');
+  assert.strictEqual(formats.scoretkFrom('partition.musx'), 'musx');
+  assert.strictEqual(formats.scoretkFrom('PARTITION.MUSX'), 'musx');
+  assert.ok(formats.scoretkExtensions.includes('capx'), 'capx absent de scoretkExtensions');
+  assert.ok(formats.scoretkExtensions.includes('musx'), 'musx absent de scoretkExtensions');
+  assert.ok(formats.formatLabels.includes('CapXML'), 'libellé CapXML absent');
+  assert.ok(formats.formatLabels.includes('Finale'), 'libellé Finale absent');
+  assert.ok(formats.shareAccept.includes('.capx') && formats.shareAccept.includes('.musx'),
+    'extensions absentes du partage');
+});
+
 test('extension insensible à la casse et nom sans extension', () => {
   const { scoretkFrom } = loadFormats();
   assert.strictEqual(scoretkFrom('PARTITION.MSCZ'), 'mscz');

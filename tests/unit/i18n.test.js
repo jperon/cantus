@@ -83,6 +83,14 @@ test('mêmes {paramètres} pour chaque clé', () => {
   }
 });
 
+test('libellé d’export CapXML présent dans toutes les langues', () => {
+  const i18n = loadI18n();
+  for (const {code} of i18n.languages()) {
+    assert.strictEqual(i18n.messages(code)['export.format.capx'], 'CapXML',
+      `libellé CapXML absent en « ${code} »`);
+  }
+});
+
 test('interpolation de {paramètres}', () => {
   const i18n = loadI18n();
   i18n.setLanguage('en');
