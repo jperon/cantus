@@ -79,6 +79,7 @@ function readSrc(file) {
 // donc la police dans le CSS (build normal et SPA), pour que tous les appareils
 // utilisent les mêmes métriques que celles prévues par Verovio.
 const SERIF_FONT = path.join(PWA, 'fonts', 'CantusSerif-Regular.woff');
+const LEIPZIG_FONT = path.join(PWA, 'fonts', 'VerovioLeipzig.woff2');
 let cssCache = null;
 
 function readCss() {
@@ -90,6 +91,13 @@ function readCss() {
     }
     const b64 = fs.readFileSync(SERIF_FONT).toString('base64');
     css = css.replaceAll('__CANTUS_SERIF_WOFF__', `data:font/woff;base64,${b64}`);
+  }
+  if (css.includes('__VEROVIO_LEIPZIG_WOFF2__')) {
+    if (!fs.existsSync(LEIPZIG_FONT)) {
+      throw new Error(`Police introuvable : ${LEIPZIG_FONT}`);
+    }
+    const b64 = fs.readFileSync(LEIPZIG_FONT).toString('base64');
+    css = css.replaceAll('__VEROVIO_LEIPZIG_WOFF2__', `data:font/woff2;base64,${b64}`);
   }
   cssCache = css;
   return css;
