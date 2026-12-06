@@ -70,9 +70,11 @@ async function instrument(page) {
   });
 }
 
-// scoretk convertit le gabc en MusicXML mais n'engrave pas les <words> : le
-// SVG classique ne peut donc pas montrer les [alt:] écrits par l'application.
-// On vérifie le texte livré au moteur, à la frontière que l'application maîtrise.
+// Le worker livre deux conversions au chargement d'un gabc en vue classique :
+// l'index MusicXML (découpage, timeline) où les [alt:] deviennent des <words>,
+// et le MEI que Verovio grave réellement, où ils deviennent des <dir>. Les deux
+// arrivent dans le champ `xml` de `scoretkConverted` : ne pas confondre la
+// dernière réponse (le MEI) avec le MusicXML qui porte les <words>.
 async function watchConvertedXml(page) {
   await page.evaluate(() => {
     window.__s14Xml = [];
@@ -87,7 +89,9 @@ async function watchConvertedXml(page) {
 
 async function convertedWords(page) {
   return page.evaluate(() => {
-    const xml = (window.__s14Xml || []).slice(-1)[0] || '';
+    // La dernière conversion reçue est le MEI gravé : il n'a pas de <words>.
+    // Lire le dernier MusicXML, comme le fait déjà waitConvertedWords.
+    const xml = (window.__s14Xml || []).filter((texte) => /<words>/i.test(texte)).slice(-1)[0] || '';
     return [...xml.matchAll(/<words>([\s\S]*?)<\/words>/gi)].map((m) => m[1].trim());
   });
 }
@@ -1831,8 +1835,8 @@ async function runScoretkFallback(browser, url, pageName, results) {
 }
 
 // Vue classique moderne : clef de sol sur cinq lignes et texte alternatif
-// ([alt:...]) écrit en <words> dans le MusicXML envoyé à scoretk (le moteur
-// n'engrave pas ces <words>).
+// ([alt:...]) réécrit par Cantus avant la conversion scoretk, vérifié dans
+// l'index MusicXML (le MEI gravé porte le même texte dans des <dir>).
 async function runModernClef(browser, url, pageName, results) {
   const { page, ctx, errors } = await L.newPage(browser, url, {
     pageName, viewport: { width: 500, height: 900 },
@@ -1851,7 +1855,7 @@ async function runModernClef(browser, url, pageName, results) {
     const words = await convertedWords(page);
     L.record(results, '14. Vue classique : accord gabc [alt:Gm] converti en <words>', pageName,
       words.includes('Gm') ? 'OK' : 'ÉCHEC',
-      `mots du MusicXML ${JSON.stringify(words)} ; scoretk ne les grave pas dans le SVG`);
+      `mots du dernier index MusicXML ${JSON.stringify(words)}`);
     const relevant = L.summarize(errors);
     L.record(results, '6. Erreurs JS (clef moderne)', pageName,
       relevant.length ? 'ÉCHEC' : 'OK', relevant.join(' | '));
@@ -1951,8 +1955,9 @@ async function runAltChords(browser, url, pageName, results) {
       !on.all.includes('fis:m7/a') && !on.all.includes('bes:maj7') ? 'OK' : 'ÉCHEC',
       JSON.stringify(on));
 
-    // Vue classique : mêmes symboles dans le MusicXML envoyé à scoretk, qui
-    // ne grave pas les <words> dans son SVG.
+    // Vue classique : mêmes symboles dans l'index MusicXML envoyé à scoretk.
+    // Le MEI que Verovio grave porte le même texte dans des <dir>, pas des
+    // <words> : c'est bien l'index, et non la dernière conversion, qu'on lit.
     await clickToggle(page);
     await waitNotationReady(page);
     await waitConvertedWords(page, ['F♯m7/A', 'B♭maj7', 'C7♭9', 'Organum']);
@@ -1962,7 +1967,7 @@ async function runAltChords(browser, url, pageName, results) {
       classic.view === 'classic' &&
       ['F♯m7/A', 'B♭maj7', 'C7♭9', 'Organum'].every((s) => classicWords.includes(s)) &&
       !classicWords.some((s) => /^(fis|bes|c:)/.test(s)) ? 'OK' : 'ÉCHEC',
-      `${JSON.stringify(classicWords)} (scoretk ne les dessine pas)`);
+      `${JSON.stringify(classicWords)}`);
 
     // Transposition visuelle +2 : fondamentales et basses transposées avec
     // une orthographe correcte (fis → gis, bes → c, c → d).
@@ -1974,7 +1979,7 @@ async function runAltChords(browser, url, pageName, results) {
       transposed.view === 'classic' &&
       ['G♯m7/B', 'Cmaj7', 'D7♭9'].every((s) => transposedWords.includes(s)) &&
       !transposedWords.includes('F♯m7/A') ? 'OK' : 'ÉCHEC',
-      `${JSON.stringify(transposedWords)} (scoretk ne les dessine pas)`);
+      `${JSON.stringify(transposedWords)}`);
 
     // Retour en carré : la même transposition s'applique aux symboles.
     await clickToggle(page);
