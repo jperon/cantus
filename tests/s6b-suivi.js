@@ -963,6 +963,160 @@ async function runPage(browser, url, pageName, results) {
     await ctxPhone.close();
   }
 
+  // Vertical, scrollUnit page et overlapSystems=1 : dès que la lecture atteint
+  // le dernier système entièrement visible, il remonte en haut de la vue, sans
+  // cale de la tête de lecture en retour.
+  {
+    const VIEW = { width: 500, height: 900 };
+    const TOL = 10;
+    const ctxOverlap = await browser.newContext({ viewport: VIEW });
+    await L.forceLanguage(ctxOverlap);
+    // Réglages posés avant le démarrage : la mise en page et le zoom doivent
+    // donner plusieurs systèmes entièrement visibles dès le premier rendu.
+    await ctxOverlap.addInitScript(() => {
+      try {
+        const settings = JSON.parse(localStorage.getItem('musica-settings') || '{}');
+        Object.assign(settings, {
+          layout: 'vertical', zoom: 30, scrollUnit: 'page', overlap: 0,
+          overlapSystems: 1, followPlayback: true,
+        });
+        localStorage.setItem('musica-settings', JSON.stringify(settings));
+      } catch { /* stockage absent */ }
+    });
+    const { page, errors: errorsOverlap } = await L.newPage(browser, url, {
+      pageName, context: ctxOverlap, viewport: VIEW,
+    });
+    try {
+      await waitReady(page);
+      await L.importFile(page, L.FILES.bachXml);
+      await waitFirstSvg(page);
+      await waitBackgroundLoaded(page);
+      await page.waitForTimeout(800);
+      await bounded('données de lecture préchargées (recouvrement)', WAIT.playbackData,
+        page.waitForFunction(() => {
+          const s = window.__musicaPlaybackState?.();
+          return !!(s && s.hasData && s.duration > 0);
+        }, null, { timeout: WAIT.playbackData, polling: 50 }));
+
+      // Place le haut d'écran sur un système à partir duquel au moins deux
+      // systèmes tiennent entièrement, avec un système suivant incomplet.
+      // Repère ensuite la mesure du dernier système visible et un marqueur
+      // juste avant, dans le système précédent, pour lancer la lecture là.
+      const setup = await page.evaluate(async () => {
+        const slot = document.getElementById('page-current');
+        const base = slot.getBoundingClientRect().top - slot.scrollTop;
+        const elements = [...slot.querySelectorAll('.scroll-page svg g.system')];
+        const systems = elements.map((g) => {
+          const rect = g.getBoundingClientRect();
+          return {
+            top: rect.top - base,
+            bottom: rect.bottom - base,
+            measures: [...g.querySelectorAll('g.measure')].map((m) => String(m.id)).filter(Boolean),
+          };
+        });
+        let start = null;
+        for (let i = 0; i < systems.length && !start; i += 1) {
+          const top = systems[i].top;
+          const visible = systems.filter((s) =>
+            s.top >= top - 1 && s.bottom <= top + slot.clientHeight + 1);
+          if (visible.length >= 2 && i + visible.length < systems.length) {
+            start = {
+              top,
+              visible: visible.length,
+              lastIndex: systems.indexOf(visible[visible.length - 1]),
+              lastTop: visible[visible.length - 1].top,
+            };
+          }
+        }
+        if (!start) return null;
+        slot.scrollTop = start.top;
+        const probe = await window.__musicaPlaybackProbe();
+        const times = new Map();
+        for (const m of probe.marks || []) {
+          const id = String(m.id);
+          const t = Number(m.t);
+          if (!times.has(id) || t < times.get(id)) times.set(id, t);
+        }
+        const targetIds = new Set(systems[start.lastIndex].measures);
+        let target = null;
+        for (const [id, t] of times) {
+          if (targetIds.has(id) && t > 0) { target = { id, t }; break; }
+        }
+        if (!target) return null;
+        let before = 0;
+        for (const [id, t] of times) {
+          if (t < target.t && !targetIds.has(id) && t > before) before = t;
+        }
+        return {
+          ...start, target, before, duration: probe.duration,
+          total: systems.length,
+          mode: document.querySelector('#page-current .scroll-wrapper')?.classList.contains('vertical')
+            ? 'vertical' : 'horizontal',
+        };
+      });
+      const setupOk = setup && setup.mode === 'vertical' && setup.visible >= 2 &&
+        setup.target && setup.before < setup.target.t && setup.duration > 0;
+      L.record(results, '6. Recouvrement en systèmes au suivi : position de départ à plusieurs systèmes visibles', pageName,
+        setupOk ? 'OK' : 'ÉCHEC',
+        setup
+          ? `mode ${setup.mode}, ${setup.total} système(s), ${setup.visible} visible(s), ` +
+            `départ ${setup.top.toFixed(1)}, dernier ${setup.lastTop.toFixed(1)}, ` +
+            `mesure jouée ${setup.target?.id} à ${setup.target?.t} ms (repère ${setup.before} ms)`
+          : 'géométrie ou marqueur introuvable');
+      if (!setupOk) return;
+
+      await page.click('#transport-play');
+      await waitState(page, 'playing');
+      await seekFraction(page, (setup.before + 500) / setup.duration);
+      await page.waitForTimeout(250);
+      const readView = () => page.evaluate(() => ({
+        top: document.getElementById('page-current').scrollTop,
+        state: window.__musicaPlaybackState(),
+      }));
+      const beforeFollow = await readView();
+      const t0 = Date.now();
+      let reached = null;
+      try {
+        reached = await bounded('remontée du dernier système au suivi', WAIT.seekToPage,
+          page.waitForFunction(({ top, tol, t }) => {
+            const slot = document.getElementById('page-current');
+            const s = window.__musicaPlaybackState?.();
+            if (!slot || !s || s.position < t - 200) return false;
+            return Math.abs(slot.scrollTop - top) <= tol
+              ? { scrollTop: slot.scrollTop, position: s.position } : false;
+          }, { top: setup.lastTop, tol: TOL, t: setup.target.t },
+          { timeout: WAIT.seekToPage, polling: 20 }).then((h) => h.jsonValue()));
+      } catch {
+        // laissé à null : le système joué n'a pas remonté
+      }
+      const afterFollow = await readView();
+      const elapsed = Date.now() - t0;
+      const delta = Math.abs(afterFollow.top - setup.lastTop);
+      L.record(results, '6. Recouvrement en systèmes au suivi : le dernier système visible remonte en haut', pageName,
+        reached && Math.abs(beforeFollow.top - setup.top) <= TOL && delta <= TOL
+          ? 'OK' : 'ÉCHEC',
+        `haut ${setup.top.toFixed(1)} → ${beforeFollow.top.toFixed(1)} → ${afterFollow.top.toFixed(1)} ` +
+        `(attendu ${setup.lastTop.toFixed(1)}, écart ${delta.toFixed(1)} px), ` +
+        `position ${beforeFollow.state.position} → ${afterFollow.state.position} ms`);
+      // Aucune cale en retour : la lecture avance de son tempo, sans saut au
+      // premier marqueur de la page.
+      const grown = afterFollow.state.position - beforeFollow.state.position;
+      L.record(results, '6. Recouvrement en systèmes au suivi : la position de lecture ne saute pas', pageName,
+        reached && grown >= -200 && grown <= elapsed + 1000
+          ? 'OK' : 'ÉCHEC',
+        `position ${beforeFollow.state.position} → ${afterFollow.state.position} ms ` +
+        `(+${grown} ms en ${elapsed} ms), état ${afterFollow.state.state}`);
+      await stopPlayback(page);
+    } catch (e) {
+      L.record(results, '6. Recouvrement en systèmes au suivi', pageName, 'ÉCHEC',
+        'exception du test : ' + e.message);
+    }
+    const relevant = L.summarize(errorsOverlap);
+    L.record(results, '6. Erreurs JS (recouvrement au suivi)', pageName,
+      relevant.length ? 'ÉCHEC' : 'OK', relevant.join(' | '));
+    await ctxOverlap.close();
+  }
+
 }
 
 // Durées observées le 18/11/2026 (index.html + spa.html) : 53 à 71 s selon
