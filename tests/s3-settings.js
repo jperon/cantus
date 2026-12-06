@@ -5,10 +5,30 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const CoffeeScript = require('coffeescript');
 const L = require('./lib');
 
 const PAGES = L.PAGES;
 try { fs.mkdirSync('/tmp/cantus-voix', { recursive: true }); } catch { /* captures facultatives */ }
+
+// L'accroche de l'accueil est construite dans le navigateur à partir de la
+// table unique src/formats.coffee et de Intl.ListFormat. L'attendu est calculé
+// de la même façon : figer la liste dans le scénario le rendait périmé dès
+// l'ajout de CapXML et Finale, alors que l'interface les affichait déjà.
+function expectedTagline(locale, template) {
+  const source = path.join(__dirname, '..', 'src', 'formats.coffee');
+  const js = CoffeeScript.compile(fs.readFileSync(source, 'utf8'), { bare: true });
+  const mod = { exports: {} };
+  // eslint-disable-next-line no-new-func
+  new Function('module', 'exports', js)(mod, mod.exports);
+  const labels = mod.exports.formatLabels;
+  const formats = new Intl.ListFormat(locale, { style: 'long', type: 'conjunction' }).format(labels);
+  return template.replace('{formats}', formats);
+}
+
+// Modèles de la clé import.tagline dans les dictionnaires en et fr.
+const TAGLINE_EN = expectedTagline('en', 'Open scores in {formats}.');
+const TAGLINE_FR = expectedTagline('fr', 'Ouvrez des partitions {formats}.');
 
 async function waitNewSvg(page, timeout = 120000) {
   await page.waitForFunction(() => !document.querySelector('#page-current .scroll-page svg[data-test-mark="1"]'), null, { timeout, polling: 200 });
@@ -1204,7 +1224,7 @@ async function runLanguage(browser, url, pageName, results) {
     }));
     L.record(results, '3. Langue : anglais par défaut sans préférence (navigateur anglais)', pageName,
       en.lang === 'en' && en.title === 'MusicXML Reader' && en.heading === 'Cantus' &&
-        en.tagline === 'Open scores in MusicXML, MEI, MuseScore, LilyPond, ABC, MIDI, and GABC.' &&
+        en.tagline === TAGLINE_EN &&
         en.menuSettings === 'Settings' &&
         en.stored === null && /offline MusicXML reader/.test(en.description) ? 'OK' : 'ÉCHEC',
       `navigator ${en.navigatorLanguage}, <html lang> « ${en.lang} », titre « ${en.title} », ` +
@@ -1243,7 +1263,7 @@ async function runLanguage(browser, url, pageName, results) {
     }));
     L.record(results, '3. Langue : passage au français à chaud (statique, dynamique, <html lang>)', pageName,
       fr.lang === 'fr' && fr.title === 'Liseuse MusicXML' &&
-        fr.heading === 'Cantus' && fr.tagline === 'Ouvrez des partitions MusicXML, MEI, MuseScore, LilyPond, ABC, MIDI et GABC.' &&
+        fr.heading === 'Cantus' && fr.tagline === TAGLINE_FR &&
         fr.settingsTitle === 'Réglages' && /^Version du /.test(fr.buildDate) &&
         fr.playAria === 'Lecture' && fr.language === 'fr' && fr.stored === 'fr' ? 'OK' : 'ÉCHEC',
       `<html lang> « ${fr.lang} », titre « ${fr.title} », accroche « ${fr.tagline} », réglages « ${fr.settingsTitle} », ` +
