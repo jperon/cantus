@@ -209,6 +209,14 @@ scoretkFrom = self.__musicaFormats?.scoretkFrom
 # d'être une valeur fixe, sans second réglage dans l'interface.
 TEMPO_GLYPH_FONT_RATIO = 0.534
 
+# Le MEI garde les glyphes métronomiques privés de MuseScore ; Verovio les
+# grave en police de musique avec les codepoints SMuFL du MusicXML.
+TEMPO_GLYPHS_MEI =
+  "\uECA5": "\uE1D5"  # noire
+  "\uECA3": "\uE1D3"  # blanche
+  "\uECA7": "\uE1D6"  # croche
+  "\uECA9": "\uE1D7"  # double croche
+
 ajusteGlypheTempo = (svg) ->
   String(svg).replace /(<g\b[^>]*\bclass="[^"]*\btempo\b[^"]*"[^>]*>)([\s\S]*?)(<\/g>)/g, (match, open, body, close) ->
     textSize = null
@@ -222,13 +230,35 @@ ajusteGlypheTempo = (svg) ->
     adjusted = body.replace /<tspan\b([^>]*)>/g, (tspan, attrs) ->
       return tspan unless /font-family=/.test(attrs) and /font-size="[\d.]+px"/.test(attrs)
       tspan.replace /font-size="[\d.]+px"/, "font-size=\"#{fontSize}px\""
+    return open + adjusted + close if /font-family=/.test body
+
+    # Avec le MEI de scoretk, Verovio grave le glyphe en tête du texte de
+    # l'indication («  = 90 ») sans police ni taille propre. Le détacher dans
+    # un tspan de police de musique, à la même taille relative que ci-dessus.
+    adjusted = body.replace /<tspan\b([^>]*)>([^<]*)<\/tspan>/g, (tspan, attrs, inner) ->
+      return tspan if /font-family=/.test attrs
+      size = /font-size="([\d.]+)px"/.exec attrs
+      return tspan unless size?
+      glyph = /^(\s*)([\uE000-\uF8FF])([\s\S]*)$/.exec inner
+      return tspan unless glyph?
+      fontSize = Math.round(parseFloat(size[1]) * TEMPO_GLYPH_FONT_RATIO * 100) / 100
+      sym = TEMPO_GLYPHS_MEI[glyph[2]] ? glyph[2]
+      # Le texte reste dans son propre tspan : les mesures de « Taille du texte »
+      # (s24) lisent sa hauteur, sans compter le glyphe plus haut.
+      "<tspan#{attrs}>#{glyph[1]}<tspan font-family=\"Verovio Leipzig\" " +
+        "font-size=\"#{fontSize}px\">#{sym}</tspan>" +
+        "<tspan font-size=\"#{size[1]}px\">#{glyph[3]}</tspan></tspan>"
     open + adjusted + close
 
 class VerovioEngine
   constructor: (@tk) -> @name = "verovio"
 
   setOptions: (options) -> @tk.setOptions options
-  load: (document) -> @tk.loadData document.representation
+  # Verovio ne consomme que le MEI produit par scoretk : aucun repli MusicXML.
+  load: (document) ->
+    data = String document.representation ? ""
+    throw new Error "Verovio n'accepte que le MEI exporté par scoretk" unless /<mei\b/i.test data
+    @tk.loadData data
   pageCount: -> @tk.getPageCount()
   renderPage: (page) -> ajusteGlypheTempo @tk.renderToSVG page
   relayout: (options) ->
@@ -255,7 +285,8 @@ class VerovioEngine
       ids.push id
       page = @tk.getPageWithElement id
       pages.push if page > 0 then page else null
-      match = /-m(\d+)$/.exec base
+      # MusicXML : `p0-m37` ; MEI : `m37` (scoretk numérote globalement).
+      match = /(?:^|-)m(\d+)$/.exec base
       continue unless match? and page > 0
       ordinal = parseInt match[1], 10
       ordinals.push ordinal
@@ -302,7 +333,8 @@ class ScoretkEngine
       # timeline : `end` est exclusif. Une dernière mesure sans borne utilise
       # le nombre total de mesures de la représentation complète.
       start = document.measureStart ? 0
-      stop = document.measureEnd ? countWrittenMeasures document.representation
+      index = document.metadata ? document.representation
+      stop = document.measureEnd ? countWrittenMeasures(index)
       options.measureRange = {start, end: stop} if isFinite(start) and isFinite(stop) and start < stop
       options.excludeParts = document.excludeParts if document.excludeParts?.length > 0
     else
@@ -444,7 +476,7 @@ renderOptions = (document, overrides = {}) ->
     }
     # Les tailles sont indexées par partie : la lecture de la représentation
     # donne les mêmes libellés et le même ordre que l'interface de réglages.
-    {parts, staffSize} = readPartInfo document.representation
+    {parts, staffSize} = readPartInfo(document.metadata ? document.representation)
     partSizes = {}
     for part, index in parts
       size = settings.partSizes?[part.label]
@@ -967,7 +999,7 @@ buildPageIndex = (movementId, mv) ->
   stop = mv.measureEnd ? null
   offset = if document.useSource then 0 else start
   {ids, pages, ordinals, measures} = engine.timemap offset
-  written = countWrittenMeasures document.representation
+  written = countWrittenMeasures(document.metadata ? document.representation)
   globalMap = buildMeasureMap measures, written
   if document.useSource
     allOrdinals = ordinals ? []
@@ -1427,7 +1459,7 @@ handleMessage = (e) ->
             # convertWithTimeline les ajoute, sans changer le chemin
             # MusicXML ensuite. Les reprises restent écrites, comme pour tout
             # MusicXML : le worker les déroule à la lecture.
-            if from is 'gabc' and to isnt 'gabc'
+            if from is 'gabc' and to isnt 'gabc' and to isnt 'mei'
               options.to = 'musicxml'
               options.expandRepeats = false
               # Vue classique : clef de sol sur cinq lignes (sol 8vb si la
@@ -1440,6 +1472,9 @@ handleMessage = (e) ->
                 throw new Error "scoretk n'a produit aucun MusicXML pour le gabc" unless result?.musicxml?
                 result.musicxml
             else
+              # La vue classique d'un gabc garde sa clé de sol sur cinq lignes
+              # dans le MEI comme dans le MusicXML.
+              options.gabcModernClef = true if from is 'gabc' and to is 'mei'
               api.convert new Uint8Array(bytes), options
           .then (result) ->
             texte = new TextDecoder().decode result

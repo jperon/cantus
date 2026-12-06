@@ -12,6 +12,16 @@
   font-display: block;
 }
 
+/* Glyphe métronomique gravé en texte par le MEI de scoretk : Verovio n'embarque
+   sa police de musique que quand le tempo vient d'un <metronome> MusicXML. */
+@font-face {
+  font-family: "Verovio Leipzig";
+  src: url("__VEROVIO_LEIPZIG_WOFF2__") format("woff2");
+  font-weight: normal;
+  font-style: normal;
+  font-display: block;
+}
+
 * {
   margin: 0;
   padding: 0;

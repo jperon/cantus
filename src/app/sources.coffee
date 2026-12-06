@@ -97,11 +97,11 @@ preparerGabcAutre = (source) ->
       console.warn "Conversion gabc impossible pour #{name} : #{err?.message or err}"
       false
 
-# Unique producteur de la représentation pour Verovio (MusicXML aujourd'hui).
-# Les fichiers déjà en MusicXML sont pris tels quels ; un .mxl est dézippé ;
-# les autres formats passent par la conversion scoretk, sans toucher aux
-# octets de la source. Aucune transformation de voix ici : elles sont appliquées
-# au moment de produire le document d'un mouvement.
+# Index MusicXML d'une source : il sert au découpage en mouvements, aux libellés
+# de voix, au tempo et à la timeline. Verovio NE le consomme plus : il reçoit le
+# MEI produit par scoretk (representationMei). Un .mxl est dézippé ; les autres
+# fichiers sont pris tels quels. Aucune transformation de voix ici : elles sont
+# appliquées au moment de produire le document d'un mouvement.
 representationVerovio = (source) ->
   if source.from is "gabc"
     convertScoretkToXml source.bytes.slice().buffer, source.name, source.includes, "gabc"
@@ -117,6 +117,21 @@ representationVerovio = (source) ->
     convertScoretkToXml source.bytes.slice().buffer, source.name, source.includes, source.from
   else
     Promise.resolve new TextDecoder().decode source.bytes
+
+# Seule représentation gravée par Verovio : scoretk convertit TOUTES les
+# sources vers le MEI, y compris un MusicXML natif (ou dézippé). Pas de repli :
+# sans paquet scoretk, il n'y a pas de MEI à graver.
+representationMei = (source) ->
+  unless window.__musicaScoretkAvailable
+    return Promise.reject new Error "import de ce format indisponible : paquet scoretk absent de cette version"
+  if /\.mxl$/i.test source.name
+    Promise.resolve()
+      .then -> window.__musicaMxl.extractMxl source.bytes.buffer
+      .then (xml) ->
+        convertScoretkToMei new TextEncoder().encode(xml).buffer, source.name, source.includes, "musicxml"
+  else
+    from = source.from ? "musicxml"
+    convertScoretkToMei source.bytes.slice().buffer, source.name, source.includes, from
 
 # Source, représentation et découpage d'une source, gardés pour la partition
 # courante (le zoom, le redimensionnement et les voix rechargent sans
@@ -141,11 +156,12 @@ ensureSource = (index, token) ->
         unless window.__musicaScoretkAvailable
           throw new Error t "errors.notationNeedsScoretk"
         src = sourceGabcClassique source
-        representationVerovio(src).then (representation) ->
+        Promise.all([representationVerovio(src), representationMei(src)]).then ([representation, mei]) ->
           return if token? and token isnt loadToken
           info = {
             source: src
             representation
+            mei
             splitInfo: detectSplitPoints representation
             gabc: true
             notation: "classic"
@@ -160,11 +176,12 @@ ensureSource = (index, token) ->
         info
     else
       src = sourceDe source
-      representationVerovio(src).then (representation) ->
+      Promise.all([representationVerovio(src), representationMei(src)]).then ([representation, mei]) ->
         return if token? and token isnt loadToken
         info = {
           source: src
           representation
+          mei
           splitInfo: detectSplitPoints representation
         }
         sourceCache.set index, info
@@ -185,14 +202,18 @@ sourceDirectePossible = (info) ->
 # mesures, tempo initial) : elle n'est pas découpée, le découpage et les voix
 # masquées passant par les options d'engravement.
 documentMouvement = (info, localIndex, sourceId, pageWidth, pageHeight, mode) ->
-  # Verovio ne consomme jamais la source : sa vue garde le découpage et les
-  # réglages écrits dans sa représentation, exactement comme avant.
+  # Verovio ne consomme jamais la source ni l'index MusicXML : il reçoit le MEI
+  # de scoretk, découpé et adapté aux voix. L'index reste joint sous `metadata`
+  # pour les fonctions du worker qui ont besoin des libellés et du tempo.
   useSource = renderEngine is "scoretk" and sourceDirectePossible info
   representation = if useSource
     info.representation
+  else if renderEngine is "verovio"
+    extractMovementMei info.mei, info.splitInfo, localIndex, hiddenParts, partSizes
   else
     extractMovement info.splitInfo, localIndex,
       sizesInRepresentation: renderEngine is "verovio"
+  metadata = if renderEngine is "verovio" then info.representation else representation
   bounds = info.splitInfo?.bounds ? []
   # Les libellés masqués sont convertis une seule fois, depuis la
   # représentation complète : l'ordre des parties est celui que scoretk lit.
@@ -201,6 +222,7 @@ documentMouvement = (info, localIndex, sourceId, pageWidth, pageHeight, mode) ->
     source: info.source
     sourceId
     representation
+    metadata
     useSource
     excludeParts
     measureStart: bounds[localIndex] ? 0
