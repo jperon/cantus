@@ -13,10 +13,12 @@ EXPORT_FORMAT_KEYS =
   ly: 'export.format.ly'
   abc: 'export.format.abc'
   midi: 'export.format.midi'
+  capx: 'export.format.capx'
 
 # Ordre d'affichage : les formats les plus courants d'abord, les autres
-# ensuite dans l'ordre renvoyé par scoretk.
-EXPORT_FORMAT_ORDER = ['musicxml', 'mxl', 'mscz', 'mscx', 'ly', 'abc', 'midi']
+# ensuite dans l'ordre renvoyé par scoretk. Finale est absent : scoretk ne sait
+# pas l'écrire.
+EXPORT_FORMAT_ORDER = ['musicxml', 'mxl', 'mscz', 'mscx', 'ly', 'abc', 'midi', 'capx']
 
 EXPORT_MIME =
   musicxml: 'application/vnd.recordare.musicxml+xml'
@@ -26,6 +28,7 @@ EXPORT_MIME =
   ly: 'text/x-lilypond'
   abc: 'text/vnd.abc'
   midi: 'audio/midi'
+  capx: 'application/vnd.capella.capx'
 
 exportFormatLabel = (format) ->
   key = EXPORT_FORMAT_KEYS[format.name]

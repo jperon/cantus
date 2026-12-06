@@ -149,6 +149,7 @@ registerLanguage 'fr', 'Français',
   'export.format.ly': 'LilyPond'
   'export.format.abc': 'ABC'
   'export.format.midi': 'MIDI'
+  'export.format.capx': 'CapXML'
   'export.error': 'Échec de l’export : {error}'
   'export.formatsError': 'Formats d’export indisponibles : {error}'
   'export.noSource': 'Aucune partition à exporter'
