@@ -12,10 +12,12 @@ const DIST = path.join(__dirname, 'dist');
 const VEROVIO_TOOLKIT = path.join(__dirname, '..', 'partitura', 'verovio-toolkit-wasm.js');
 // Paquet wasm scoretk (import MuseScore et autres formats), produit par le
 // projet ../musescore. Seule la variante classic est utilisée dans le worker.
-const SCORETK_CLASSIC = path.join(
-  process.env.SCORETK_PKG || path.join(__dirname, '..', 'musescore', 'result'),
-  'classic'
-);
+const SCORETK_PKG_DIR = process.env.SCORETK_PKG || path.join(__dirname, '..', 'musescore', 'result');
+const SCORETK_CLASSIC = path.join(SCORETK_PKG_DIR, 'classic');
+// Polices de texte fournies par le paquet scoretk quand il sait graver : le
+// SVG scoretk porte font-family="Edwin" et le layout mesure les syllabes avec
+// les avances du même Edwin, donc le navigateur doit charger ces OTF exacts.
+const EDWIN_FONT_DIR = path.join(SCORETK_PKG_DIR, 'fonts');
 // Échantillons General MIDI du moteur natif (tools/build-samples.py) :
 // un manifeste JSON et un Ogg Vorbis par programme.
 // Module d'engravement optionnel du paquet scoretk : même API de conversion,
@@ -82,15 +84,32 @@ const SERIF_FONT = path.join(PWA, 'fonts', 'CantusSerif-Regular.woff');
 const LEIPZIG_FONT = path.join(PWA, 'fonts', 'VerovioLeipzig.woff2');
 let cssCache = null;
 
+function inlineFont(file, mime) {
+  if (!fs.existsSync(file)) {
+    throw new Error(`Police introuvable : ${file}`);
+  }
+  const b64 = fs.readFileSync(file).toString('base64');
+  return `data:${mime};base64,${b64}`;
+}
+
 function readCss() {
   if (cssCache) return cssCache;
   let css = readSrc('styles.css');
   if (css.includes('__CANTUS_SERIF_WOFF__')) {
-    if (!fs.existsSync(SERIF_FONT)) {
-      throw new Error(`Police introuvable : ${SERIF_FONT}`);
-    }
-    const b64 = fs.readFileSync(SERIF_FONT).toString('base64');
-    css = css.replaceAll('__CANTUS_SERIF_WOFF__', `data:font/woff;base64,${b64}`);
+    css = css.replaceAll('__CANTUS_SERIF_WOFF__',
+      inlineFont(SERIF_FONT, 'font/woff'));
+  }
+  for (const [token, file] of [
+    ['__EDWIN_ROMAN_OTF__', 'Edwin-Roman.otf'],
+    ['__EDWIN_BOLD_OTF__', 'Edwin-Bold.otf'],
+  ]) {
+    if (!css.includes(token)) continue;
+    const source = path.join(EDWIN_FONT_DIR, file);
+    // Un build sans module d'engravement n'a pas ces fichiers : la gravure
+    // scoretk est alors indisponible et le repli local suffit.
+    css = css.replaceAll(token, fs.existsSync(source)
+      ? inlineFont(source, 'font/otf')
+      : 'local("Edwin"), serif');
   }
   if (css.includes('__VEROVIO_LEIPZIG_WOFF2__')) {
     if (!fs.existsSync(LEIPZIG_FONT)) {

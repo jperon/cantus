@@ -26,18 +26,24 @@ async function setTextSize(page, value) {
   await page.waitForTimeout(200);
 }
 
-// Hauteurs en pixels CSS : scoretk grave le tempo en `path.Tempo` (le premier
-// est la note, le dernier un chiffre), Verovio en `tspan` (police de musique
-// pour le glyphe, police de texte pour « = 90 »).
+// Hauteurs en pixels CSS : scoretk grave la note métronomique en `path.Tempo`
+// (glyphe SMuFL) et « = 90 » en `text.Tempo` (Edwin), Verovio en `tspan`
+// (police de musique pour le glyphe, police de texte pour « = 90 »).
 async function metrics(page) {
   return page.evaluate(() => {
     const svg = document.querySelector('#page-current .scroll-page svg');
     if (!svg) return null;
     const height = (el) => el.getBoundingClientRect().height;
+    // `getBoundingClientRect()` d'un <text> mesure la boîte de ligne ; pour la
+    // référence scoretk on compare la boîte d'encre du glyphe SMuFL à l'em SVG
+    // des chiffres (`getBBox`, ramené en pixels CSS par la matrice du SVG).
+    const scale = svg.getScreenCTM()?.a || 1;
+    const inkHeight = (el) => el ? el.getBBox().height * scale : 0;
     const fontSize = (el) => parseFloat(el?.getAttribute('font-size')) || 0;
     const glyph = svg.querySelector('g.tempo tspan[font-family][font-size]');
     const texts = [...svg.querySelectorAll('g.tempo tspan[font-size]:not([font-family])')];
     const paths = [...svg.querySelectorAll('path.Tempo')];
+    const drawnDigits = [...svg.querySelectorAll('text.Tempo')];
     return {
       engine: window.__musicaRenderEngineState?.().engine,
       glyph: glyph ? height(glyph) : 0,
@@ -46,6 +52,8 @@ async function metrics(page) {
       textFontSize: fontSize(texts[texts.length - 1]),
       pathGlyph: paths.length ? height(paths[0]) : 0,
       pathDigit: paths.length ? height(paths[paths.length - 1]) : 0,
+      drawnGlyph: paths.length ? inkHeight(paths[0]) : 0,
+      drawnDigit: drawnDigits.length ? inkHeight(drawnDigits[drawnDigits.length - 1]) : 0,
     };
   });
 }
@@ -74,11 +82,11 @@ async function run(browser, url, pageName, results) {
     await L.waitFirstSvg(ref.page, 120000);
     await L.waitBackgroundLoaded(ref.page, 120000);
     const base = await metrics(ref.page);
-    const reference = base.pathDigit ? base.pathGlyph / base.pathDigit : 0;
+    const reference = base.drawnDigit ? base.drawnGlyph / base.drawnDigit : 0;
     L.record(results, '24. Référence scoretk : hauteur du glyphe / hauteur des chiffres', pageName,
       base.engine === 'scoretk' && reference > 0 ? 'OK' : 'ÉCHEC',
-      `moteur ${base.engine}, glyphe ${base.pathGlyph.toFixed(2)} px, chiffres ` +
-      `${base.pathDigit.toFixed(2)} px, rapport ${reference.toFixed(3)}`);
+      `moteur ${base.engine}, glyphe ${base.drawnGlyph.toFixed(2)} px, chiffres ` +
+      `${base.drawnDigit.toFixed(2)} px, rapport ${reference.toFixed(3)}`);
 
     const vv = await openEngine(browser, url, 'verovio');
     verovio = vv;

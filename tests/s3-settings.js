@@ -99,7 +99,7 @@ async function setTextSize(page, value) {
 }
 
 // Mesures du premier SVG MusicXML affiché : taille d'une syllabe chantée
-// (g.lyric, vectorisé en path.Lyrics par scoretk) et hauteur de portée (écart
+// (g.lyric, gravé en text.Lyrics par scoretk) et hauteur de portée (écart
 // entre la première et la dernière ligne rect.StaffLines, sans les paroles).
 async function musicXmlTextMetrics(page) {
   return page.evaluate(() => {
@@ -120,7 +120,7 @@ async function musicXmlTextMetrics(page) {
       return { w: Math.round(r.width * 100) / 100, h: Math.round(r.height * 100) / 100 };
     };
     return {
-      glyphs: lyric ? lyric.querySelectorAll('path.Lyrics').length : 0,
+      glyphs: lyric ? lyric.querySelectorAll('path.Lyrics, text.Lyrics').length : 0,
       lyric: lyric ? rect(lyric) : null,
       staffHeight: lineTops.length >= 2
         ? Math.round((Math.max(...lineTops) - Math.min(...lineTops)) * 100) / 100 : 0,

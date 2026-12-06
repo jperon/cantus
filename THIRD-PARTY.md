@@ -35,6 +35,22 @@ peut pas être réutilisé pour une version modifiée). Elle est embarquée dans
 Times ; cette police métriquement compatible évite que la police de repli
 d'Android (Noto Serif, plus large) ne fasse chevaucher les syllabes.
 
+## Police de texte Edwin (scoretk)
+
+- Licence : SIL Open Font License 1.1 (voir `pwa/fonts/Edwin-OFL.txt`)
+- Source : Edwin 0.54, <https://github.com/musescore/MuseScore>, distribution
+  MuseScore Studio 4.7.4 (`fonts/edwin/`), Copyright © 2021 MuseScore Limited,
+  nom réservé « Edwin »
+- Fichiers : `Edwin-Roman.otf` (400) et `Edwin-Bold.otf` (700), fournis par le
+  paquet `scoretk` construit avec la gravure (`nix build .#wasm`) et inlinés en
+  data URI par `build.js`
+
+scoretk mesure la largeur des syllabes avec les avances du même Edwin et grave
+les paroles ainsi que les indications en `<text font-family="Edwin">`. Embarquer
+les fichiers non modifiés de MuseScore garantit que le navigateur rasterise
+exactement la police utilisée par la mise en page, sans repli dépendant de
+l'appareil. Le nom réservé est conservé : les OTF ne sont pas modifiés.
+
 ## exsurge
 
 - Licence : MIT pour le moteur (les glyphes NABC sont sous SIL OFL 1.1, voir
