@@ -40,9 +40,10 @@ async function measure(page) {
     const bar = document.getElementById('command-bar');
     const vb = svg?.viewBox.baseVal;
     const bottom = (el) => el ? el.getBoundingClientRect().bottom : null;
-    // scoretk vectorise les paroles en path.Lyrics dans des g.lyric : le
-    // dernier texte est celui dont la boîte descend le plus bas.
-    const texts = svg ? [...svg.querySelectorAll('g.lyric, path.Lyrics')] : [];
+    // scoretk grave les paroles en text.Lyrics dans des g.lyric (anciens
+    // paquets : path.Lyrics) : le dernier texte est celui qui descend le plus
+    // bas.
+    const texts = svg ? [...svg.querySelectorAll('g.lyric, path.Lyrics, text.Lyrics')] : [];
     let last = null;
     for (const el of texts) {
       const b = el.getBoundingClientRect();

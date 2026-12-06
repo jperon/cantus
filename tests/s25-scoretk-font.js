@@ -25,8 +25,12 @@ async function fontState(page) {
     return {
       kinds,
       runs: runs.slice(0, 6),
-      loaded: document.fonts.check('400 40px Edwin') && document.fonts.check('700 40px Edwin'),
-      outlinePaths: svg.querySelectorAll('path.Lyrics, path.Tempo, path.Harmony').length,
+      faces: [...document.fonts]
+        .filter((face) => face.family === 'Edwin')
+        .map((face) => ({ weight: face.weight, status: face.status })),
+      // Le glyphe métronomique d'un tempo reste un path SMuFL : seules les
+      // indications écrites doivent être passées en <text>.
+      outlinePaths: svg.querySelectorAll('path.Lyrics, path.Harmony, path.StaffText, path.Text, path.RehearsalMark, path.Marker').length,
     };
   });
 }
@@ -70,9 +74,11 @@ async function run(browser, url, pageName, results) {
       marks.outlinePaths === 0 ? 'OK' : 'ÉCHEC',
       `annotations ${annotations}, textes ${JSON.stringify(marks.kinds)}`);
 
-    L.record(results, '25. Police Edwin chargée dans le navigateur', pageName,
-      (lyrics.loaded && marks.loaded) ? 'OK' : 'ÉCHEC',
-      `paroles ${lyrics.loaded}, annotations ${marks.loaded}`);
+    const faces = marks.faces;
+    L.record(results, '25. Police Edwin embarquée et chargée dans le navigateur', pageName,
+      faces.some((face) => face.weight === '400' && face.status === 'loaded') &&
+      faces.some((face) => face.weight === '700' && face.status === 'loaded') ? 'OK' : 'ÉCHEC',
+      `faces ${JSON.stringify(faces)}`);
     const relevant = L.summarize(errors);
     L.record(results, '25. Erreurs JS (police scoretk)', pageName,
       relevant.length ? 'ÉCHEC' : 'OK', relevant.join(' | '));

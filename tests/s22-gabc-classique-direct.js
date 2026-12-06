@@ -67,7 +67,7 @@ async function renderedState(page) {
     return {
       view: window.notationView,
       staffs: slot.querySelectorAll('svg g.staff').length,
-      lyricGlyphs: slot.querySelectorAll('svg g.lyric path.Lyrics').length,
+      lyricGlyphs: slot.querySelectorAll('svg g.lyric path.Lyrics, svg g.lyric text.Lyrics').length,
       // Offset UTF-16 de chaque note gravée dans la source gabc (-oN-eM).
       offsets: [...(svg?.outerHTML.match(/\bid="[^"]*-o(\d+)-e\d+"/g) || [])
         .map((id) => Number(/-o(\d+)-/.exec(id)[1]))],

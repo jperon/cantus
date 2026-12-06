@@ -302,7 +302,7 @@ async function squareTextMetrics(page) {
 }
 
 // Même mesure dans la vue classique (MusicXML rendu par scoretk) : syllabe
-// vectorisée dans g.lyric (path.Lyrics), hauteur de portée donnée par les
+// gravée dans g.lyric (text.Lyrics), hauteur de portée donnée par les
 // cinq rect.StaffLines du premier g.staff musical.
 async function classicTextMetrics(page) {
   return page.evaluate(() => {
@@ -318,9 +318,14 @@ async function classicTextMetrics(page) {
         ys.push(r.top, r.bottom);
       }
     }
+    const lyricText = svg?.querySelector('text.Lyrics');
     return {
-      glyphs: lyric ? lyric.querySelectorAll('path.Lyrics').length : 0,
+      glyphs: lyric ? lyric.querySelectorAll('path.Lyrics, text.Lyrics').length : 0,
       lyricHeight: lyric ? Math.round(lyric.getBoundingClientRect().height * 100) / 100 : 0,
+      // Les <text> scoretk sont rasterisés avec l'indice de la police : la
+      // boîte DOM peut sauter de 15 à 20 px pour un em passant de 2304 à 3456
+      // (×1,5 exact). La taille gravée est donc la source de la mesure.
+      fontSize: lyricText ? parseFloat(lyricText.getAttribute('font-size')) : 0,
       staffHeight: ys.length >= 2
         ? Math.round((Math.max(...ys) - Math.min(...ys)) * 100) / 100 : 0,
     };
@@ -1394,11 +1399,14 @@ async function runTextSizeGabc(browser, url, pageName, results) {
     await L.waitBackgroundLoaded(page, 60000);
     await page.waitForTimeout(400);
     const c150 = await classicTextMetrics(page);
-    const classicGrowth = c150.lyricHeight / c100.lyricHeight;
+    const boxGrowth = c150.lyricHeight / c100.lyricHeight;
+    const classicGrowth = c100.fontSize && c150.fontSize
+      ? c150.fontSize / c100.fontSize : boxGrowth;
     L.record(results, '14. Taille du texte 150 % (vue classique) : paroles agrandies, portée inchangée', pageName,
-      classicGrowth >= 1.35 && classicGrowth <= 1.65 &&
+      classicGrowth >= 1.45 && classicGrowth <= 1.55 &&
       Math.abs(c150.staffHeight - c100.staffHeight) <= 2 ? 'OK' : 'ÉCHEC',
-      `syllabe ${c100.glyphs} glyphe(s) ${c100.lyricHeight} → ${c150.lyricHeight} px (×${classicGrowth.toFixed(2)}), ` +
+      `syllabe ${c100.glyphs} glyphe(s) ${c100.lyricHeight} → ${c150.lyricHeight} px ` +
+      `(boîte ×${boxGrowth.toFixed(2)}, em ${c100.fontSize} → ${c150.fontSize} ×${classicGrowth.toFixed(2)}), ` +
       `portée ${c100.staffHeight} → ${c150.staffHeight} px`);
 
     const relevant = L.summarize(errors);
