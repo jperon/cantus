@@ -380,6 +380,12 @@ convertScoretk = (buffer, name, includes, options = {}) ->
 convertScoretkToXml = (buffer, name, includes, from) ->
   convertScoretk buffer, name, includes, {from, to: "musicxml"}
 
+# Représentation consommée par Verovio : scoretk exporte le MEI de toutes les
+# sources, y compris un MusicXML natif (aucun fichier n'est donné tel quel au
+# moteur de rendu).
+convertScoretkToMei = (buffer, name, includes, from) ->
+  convertScoretk buffer, name, includes, {from, to: "mei"}
+
 # Conversion d'un MEI neumatique / MusicXML issu de gabc vers le texte gabc :
 # le chemin gabc (notation carrée) prend ensuite le relais.
 convertScoretkToGabc = (buffer, name, from, includes) ->

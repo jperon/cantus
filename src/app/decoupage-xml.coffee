@@ -336,6 +336,67 @@ extractMovement = (splitInfo, movementIndex, options = {}) ->
   applyPartsSettings clone, options
   serializer.serializeToString clone
 
+# MEI produit par scoretk : les mouvements et les réglages de voix sont écrits
+# dans le MEI lui-même, puisque c'est cette représentation que Verovio grave.
+# L'index MusicXML garde les libellés de parties, les staves et les bornes : un
+# seul découpage sert aux deux moteurs.
+meiStaffMap = (index) ->
+  return {map: {}, total: 0} unless index?
+  labels = partLabels index
+  stavesById = {}
+  for part in Array.from index.querySelectorAll "part"
+    id = part.getAttribute "id"
+    count = parseInt(part.querySelector("attributes staves")?.textContent ? "1")
+    count = 1 unless count > 0
+    stavesById[id] = count
+  map = {}
+  next = 1
+  for part, p in Array.from index.querySelectorAll "score-part"
+    id = part.getAttribute "id"
+    count = stavesById[id] ? 1
+    label = labels[id] ? String(p + 1)
+    map[label] = (n for n in [next...next + count])
+    next += count
+  {map, total: next - 1}
+
+extractMovementMei = (mei, splitInfo, localIndex, hidden = hiddenParts, sizes = partSizes) ->
+  doc = new DOMParser().parseFromString mei, "application/xml"
+  bounds = splitInfo?.bounds ? [0, 0]
+  start = bounds[localIndex] ? 0
+  stop = bounds[localIndex + 1] ? null
+  measures = Array.from doc.querySelectorAll "section > measure"
+  for measure, i in measures
+    measure.parentNode.removeChild measure if i < start or (stop? and i >= stop)
+
+  {map, total} = meiStaffMap splitInfo?.doc
+  removed = new Set()
+  for label, staves of map when hidden.has label
+    removed.add n for n in staves
+  removed.clear() if removed.size >= total
+
+  for measure in Array.from doc.querySelectorAll "measure"
+    for staff in Array.from measure.querySelectorAll "staff"
+      n = parseInt staff.getAttribute "n"
+      staff.parentNode.removeChild staff if removed.has n
+
+  for def in Array.from doc.querySelectorAll "staffDef"
+    n = parseInt def.getAttribute "n"
+    if removed.has n
+      def.parentNode.removeChild def
+      continue
+    label = (name for name, staves of map when n in staves)[0]
+    target = sizes[label]
+    if target? and target isnt 100
+      origin = parseFloat def.getAttribute "scale"
+      origin = 100 unless isFinite(origin) and origin > 0
+      def.setAttribute "scale", "#{Math.round(origin * target / 100 * 100) / 100}%"
+  # Un <staffGrp> devenu vide ne doit pas réserver de portée fantôme.
+  for group in Array.from doc.querySelectorAll "staffGrp"
+    continue if group.querySelector "staffDef"
+    group.parentNode.removeChild group unless group.querySelector "staffGrp"
+
+  new XMLSerializer().serializeToString doc
+
 # Preprocess MusicXML: insert system breaks after double barlines (in place)
 preprocessMusicXML = (doc) ->
   measures = Array.from doc.querySelectorAll("measure")

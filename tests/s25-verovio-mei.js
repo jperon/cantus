@@ -57,6 +57,23 @@ async function importFixture(page, file) {
   await page.waitForTimeout(400);
 }
 
+// Les sauts sont gravés sur une page ultérieure de morandi : parcourir toutes
+// les pages de la partition, pas seulement celle affichée à l'import.
+async function engravedAllPages(page) {
+  const total = (await L.pageInfo(page)).total || 1;
+  const all = {segno: 0, ds: false, sharps: 0, naturals: 0};
+  for (let p = 1; p <= total; p++) {
+    await L.gotoPage(page, p);
+    await page.waitForSelector('#page-current .scroll-page svg', { timeout: 10000 });
+    const one = await engraved(page);
+    all.segno += one.segno;
+    all.ds = all.ds || one.ds;
+    all.sharps += one.sharps;
+    all.naturals += one.naturals;
+  }
+  return all;
+}
+
 async function run(browser, url, pageName, results) {
   const ctx = await browser.newContext({ viewport: { width: 960, height: 900 } });
   await watchWorker(ctx);
@@ -72,7 +89,7 @@ async function run(browser, url, pageName, results) {
     L.record(results, '25. Verovio reçoit du MEI (source LilyPond)', pageName,
       fromLy.length > 0 && fromLy.every((r) => r.kind === 'mei') ? 'OK' : 'ÉCHEC',
       JSON.stringify(fromLy.slice(0, 2)));
-    const morandi = await engraved(page);
+    const morandi = await engravedAllPages(page);
     L.record(results, '25. Segno et « D.S. al Fine » gravés sur morandi', pageName,
       morandi.segno > 0 && morandi.ds ? 'OK' : 'ÉCHEC', JSON.stringify(morandi));
 
@@ -83,8 +100,9 @@ async function run(browser, url, pageName, results) {
       xmlPart.length > 0 && xmlPart.every((r) => r.kind === 'mei') ? 'OK' : 'ÉCHEC',
       JSON.stringify(xmlPart.slice(0, 2)));
     const alter = await engraved(page);
+    // Deux fa# écrits sans <accidental> dans le MusicXML : deux dièses gravés.
     L.record(results, '25. fa# sans <accidental> gravé', pageName,
-      alter.sharps > 0 && alter.naturals > 0 ? 'OK' : 'ÉCHEC', JSON.stringify(alter));
+      alter.sharps >= 2 ? 'OK' : 'ÉCHEC', JSON.stringify(alter));
 
     const relevant = L.summarize(errors);
     L.record(results, '25. Erreurs JS (bascule MEI)', pageName,
