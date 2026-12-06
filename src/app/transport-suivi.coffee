@@ -341,11 +341,61 @@ applyFollowScroll = ->
       return target
     return null
 
+  settings = loadSettings()
+  overlapSystems = Math.floor(Number(settings?.overlapSystems) or 0)
+  followTarget = window.__musicaScrollTarget?.systemFollowTarget
+  overlapFollow = overlapSystems > 0 and currentScrollUnit isnt "system" and followTarget?
+
+  # Système joué. En suivi « par système », plan.id est le marqueur courant.
+  # Avec le recouvrement en systèmes (scrollUnit page), plan.id est le premier
+  # marqueur de la page : on lui préfère le marqueur de note rendu, puis le
+  # marqueur de mesure courant, pour désigner le système réellement joué.
   system = null
-  if currentScrollUnit is "system" and plan.id?
-    element = document.getElementById plan.id
-    system = element.closest("g.system") if element?.closest?
-  if system
+  systemId = null
+  ids = []
+  if overlapFollow
+    if Array.isArray(playback.noteMarks) and api.markAt?
+      noteMark = api.markAt playback.noteMarks, followPosition()
+      ids.push String(noteMark.id) if noteMark?.id?
+    if api.markAt?
+      mark = api.markAt marks, followPosition()
+      ids.push String(mark.id) if mark?.id?
+  ids.push plan.id if plan.id?
+  for id in ids when id?
+    element = document.getElementById String id
+    candidate = element.closest "g.system" if element?.closest?
+    # En suivi « par système », garder la résolution historique (plan.id seul,
+    # sans contrainte de page) ; avec recouvrement, exiger le système de la page
+    # visée pour ne pas mesurer un marqueur d'une autre page.
+    if candidate? and (not overlapFollow or pageEl.contains candidate)
+      system = candidate
+      systemId = String id
+      break
+
+  if overlapFollow and system?
+    # Mêmes tops/bottoms que systemGeometry() : coordonnées de défilement du
+    # slot, pour toutes les pages rendues.
+    systems = Array.prototype.slice.call slot.querySelectorAll ".scroll-page svg g.system"
+    base = slot.getBoundingClientRect().top - slot.scrollTop
+    tops = []
+    bottoms = []
+    for g in systems
+      rect = g.getBoundingClientRect()
+      tops.push rect.top - base
+      bottoms.push rect.bottom - base
+    index = systems.indexOf system
+    followTop = followTarget tops, bottoms, slot.scrollTop, slot.clientHeight,
+      overlapSystems, index, SYSTEM_TOLERANCE
+    if followTop? and Math.abs(slot.scrollTop - followTop) > SYSTEM_TOLERANCE
+      key = "overlap:#{target}:#{systemId}"
+      return null if playback.followKey is key
+      # Le déplacement passe par le même chemin que les autres suivis :
+      # applyFollowView mémorise la page visée, aucun seek en retour.
+      slot.scrollTo top: Math.max(0, followTop), behavior: "instant"
+      playback.followKey = key
+      return target
+
+  if currentScrollUnit is "system" and system?
     # Même arithmétique que systemTops()/verticalTarget()
     base = slot.getBoundingClientRect().top - slot.scrollTop
     top = system.getBoundingClientRect().top - base
@@ -355,8 +405,11 @@ applyFollowScroll = ->
     target
   else
     # Sans système résoluble (id absent du SVG) : au moins la page en haut.
+    # Un recouvrement déjà appliqué sur cette page ne doit pas être défait par
+    # la frame suivante.
     key = "page:#{target}"
-    return null if playback.followKey is key
+    return null if playback.followKey is key or
+      (typeof playback.followKey is "string" and playback.followKey.indexOf("overlap:#{target}:") is 0)
     scrollToPageTop target
     playback.followKey = key
     target

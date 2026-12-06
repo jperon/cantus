@@ -22,7 +22,7 @@ function loadScrollTarget() {
   return mod.exports;
 }
 
-const { systemOverlapTarget } = loadScrollTarget();
+const { systemOverlapTarget, systemFollowTarget } = loadScrollTarget();
 
 // Six systèmes de 90 px, espacés de 10 px, dans un écran de 300 px.
 const TOPS = [0, 100, 200, 300, 400, 500];
@@ -69,4 +69,29 @@ test('n nul ou négatif, entrées invalides : repli (null)', () => {
   assert.strictEqual(systemOverlapTarget(TOPS, BOTTOMS, 0, HEIGHT, 0, 1), null);
   assert.strictEqual(systemOverlapTarget(TOPS, BOTTOMS, 0, HEIGHT, -1, 1), null);
   assert.strictEqual(systemOverlapTarget(null, null, 0, HEIGHT, 1, 1), null);
+});
+
+// Suivi de lecture avec recouvrement : la cible est celle du tourne-page
+// avant, mais seulement quand le système joué est l'un des n derniers
+// entièrement visibles (et qu'un système suivant ne tient pas à l'écran).
+test('suivi n=1 : lecture sur le dernier système visible → cible du recouvrement', () => {
+  // Visibles S0, S1, S2 ; le système joué est S2, S3 est incomplet.
+  assert.strictEqual(systemFollowTarget(TOPS, BOTTOMS, 0, HEIGHT, 1, 2), 200);
+});
+
+test('suivi : lecture avant les n derniers visibles → pas de cible', () => {
+  assert.strictEqual(systemFollowTarget(TOPS, BOTTOMS, 0, HEIGHT, 1, 1), null);
+  assert.strictEqual(systemFollowTarget(TOPS, BOTTOMS, 0, HEIGHT, 2, 0), null);
+  // Système joué hors de l'écran (saut/seek) : comportement antérieur.
+  assert.strictEqual(systemFollowTarget(TOPS, BOTTOMS, 0, HEIGHT, 2, 4), null);
+});
+
+test('suivi : n limité à visibles - 1', () => {
+  assert.strictEqual(systemFollowTarget(TOPS, BOTTOMS, 0, HEIGHT, 10, 1), 100);
+  assert.strictEqual(systemFollowTarget(TOPS, BOTTOMS, 0, HEIGHT, 10, 2), 100);
+});
+
+test('suivi : un seul système visible → null', () => {
+  assert.strictEqual(systemFollowTarget([0], [90], 0, HEIGHT, 1, 0), null);
+  assert.strictEqual(systemFollowTarget([0, 100], [90, 190], 0, 150, 1, 1), null);
 });

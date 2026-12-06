@@ -17,9 +17,24 @@
 # en CommonJS pour les tests Node) :
 #   systemOverlapTarget(tops, bottoms, scrollTop, height, n, dir, tolerance)
 #       -> nouvelle valeur de scrollTop, ou null si le mode ne s'applique pas
+#   systemFollowTarget(tops, bottoms, scrollTop, height, n, playedIndex, tolerance)
+#       -> même cible (vers l'avant) si le système joué est l'un des n derniers
+#          entièrement visibles et qu'un système suivant est incomplet, sinon null
 
 isFiniteNumber = (value) ->
   typeof value is "number" and isFinite value
+
+# Indices des systèmes entièrement visibles, dans l'ordre vertical. La
+# tolérance est une marge : un système posé exactement en haut (ou en bas) de
+# l'écran compte comme visible, malgré les arrondis de mise en page.
+visibleSystems = (tops, bottoms, current, view, tol) ->
+  visible = []
+  for top, index in tops
+    bottom = bottoms[index]
+    continue unless isFiniteNumber(top) and isFiniteNumber(bottom)
+    if top >= current - tol and bottom <= current + view + tol
+      visible.push index
+  visible
 
 systemOverlapTarget = (tops, bottoms, scrollTop, height, n, dir, tolerance = 0) ->
   return null unless Array.isArray(tops) and Array.isArray(bottoms)
@@ -34,15 +49,7 @@ systemOverlapTarget = (tops, bottoms, scrollTop, height, n, dir, tolerance = 0) 
   return null unless view > 0 and isFiniteNumber(count) and count > 0
   tol = 0 unless isFiniteNumber tol
 
-  # Indices des systèmes entièrement visibles, dans l'ordre vertical. La
-  # tolérance est une marge : un système posé exactement en haut (ou en bas) de
-  # l'écran compte comme visible, malgré les arrondis de mise en page.
-  visible = []
-  for top, index in tops
-    bottom = bottoms[index]
-    continue unless isFiniteNumber(top) and isFiniteNumber(bottom)
-    if top >= current - tol and bottom <= current + view + tol
-      visible.push index
+  visible = visibleSystems tops, bottoms, current, view, tol
   return null if visible.length < 2
 
   # n ne peut pas dépasser le nombre de systèmes qui resteront à l'écran.
@@ -74,7 +81,46 @@ systemOverlapTarget = (tops, bottoms, scrollTop, height, n, dir, tolerance = 0) 
     return null unless target < current - tol
     Math.max 0, target
 
-api = {systemOverlapTarget}
+# Suivi de lecture avec recouvrement en systèmes. Le système joué est désigné
+# par son index dans `tops`/`bottoms` ; s'il fait partie des n derniers systèmes
+# entièrement visibles et qu'un système suivant ne tient pas entièrement dans
+# l'écran, on renvoie la cible du tourne-page avant (les n derniers systèmes
+# remontent en haut, le système joué reste visible). Sinon null : l'appelant
+# garde son comportement (saut de page, suivi par système, etc.).
+systemFollowTarget = (tops, bottoms, scrollTop, height, n, playedIndex, tolerance = 0) ->
+  return null unless Array.isArray(tops) and Array.isArray(bottoms)
+  return null unless tops.length is bottoms.length and tops.length > 0
+
+  current = Number scrollTop
+  view = Number height
+  count = Math.floor Number n
+  played = Number playedIndex
+  tol = Number tolerance
+  return null unless isFiniteNumber(current) and isFiniteNumber(view)
+  return null unless view > 0 and isFiniteNumber(count) and count > 0
+  return null unless isFiniteNumber played
+  tol = 0 unless isFiniteNumber tol
+
+  visible = visibleSystems tops, bottoms, current, view, tol
+  return null if visible.length < 2
+  position = visible.indexOf played
+  return null if position < 0
+  overlap = Math.min count, visible.length - 1
+  return null if position < visible.length - overlap
+
+  # Un système suivant incomplet est nécessaire : en fin de partition il n'y a
+  # rien à faire remonter.
+  followingIncomplete = false
+  for top, index in tops when index > played
+    continue unless isFiniteNumber(top) and top >= current - tol
+    unless index in visible
+      followingIncomplete = true
+      break
+  return null unless followingIncomplete
+
+  systemOverlapTarget tops, bottoms, current, view, count, 1, tol
+
+api = {systemOverlapTarget, systemFollowTarget}
 
 window.__musicaScrollTarget = api if typeof window isnt 'undefined'
 module.exports = api if typeof module isnt 'undefined' and module.exports?
