@@ -12,6 +12,29 @@
   font-display: block;
 }
 
+/* scoretk grave les paroles et les indications en <text> avec
+   font-family="Edwin" : la police doit être embarquée, sinon le navigateur
+   choisit un serif quelconque et les glyphes ne sont plus ceux que scoretk a
+   mesurés pour placer les syllabes. Edwin 0.54 est la police de texte de
+   MuseScore 4.7.4, sous SIL OFL 1.1 (voir THIRD-PARTY.md). Les fichiers OTF
+   viennent du paquet scoretk ; le build les inline en data URI, comme la
+   police Verovio, pour que la PWA et le SPA restent autonomes. */
+@font-face {
+  font-family: "Edwin";
+  src: url("__EDWIN_ROMAN_OTF__") format("opentype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "Edwin";
+  src: url("__EDWIN_BOLD_OTF__") format("opentype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: block;
+}
+
 * {
   margin: 0;
   padding: 0;
