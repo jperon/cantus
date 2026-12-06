@@ -43,6 +43,7 @@ A **Gregorian** toggle button switches a GABC score to classical notation and ba
 - Scroll **Per page** or **Per system**, with an adjustable **Overlap**.
 - Set **Zoom** from 30 % to 80 %, the **Text size** of the sung text from 50 % to 175 %, **Hide empty staves**, and a **Theme**: **White**, **Sepia** or **Dark**.
 - Set the **Tap zone** to **Small**, **Normal** or **Large**.
+- A LilyPond file containing several engraved `\score` blocks asks which one to open; the recommended one is preselected. The choice is remembered for that score and can be changed from the ⋯ menu. Engraving, conversion and playback all use the same choice.
 - Scores with several movements are split at their movement boundaries; use the previous/next movement buttons.
 
 ### Listen

@@ -81,7 +81,7 @@ openCommandMenu = ->
   closePageJump()
   menu.classList.remove "hidden"
   $("btn-menu")?.setAttribute "aria-expanded", "true"
-  menu.querySelector("[role=menuitem]")?.focus()
+  menu.querySelector("[role=menuitem]:not([hidden])")?.focus()
 
 toggleCommandMenu = ->
   if $("command-menu")?.classList.contains "hidden" then openCommandMenu() else closeCommandMenu()
@@ -267,7 +267,7 @@ setupCommandBar = ->
 
   menu = $("command-menu")
   menu?.addEventListener "keydown", (e) ->
-    items = Array.from menu.querySelectorAll "[role=menuitem]"
+    items = Array.from menu.querySelectorAll "[role=menuitem]:not([hidden])"
     return if items.length is 0
     index = items.indexOf document.activeElement
     switch e.key

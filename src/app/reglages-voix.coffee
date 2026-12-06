@@ -387,6 +387,12 @@ partsVariant = ->
   # scoretk garde la clé historique ; les versions de cache sont bumpées pour
   # ne pas resservir les pages Verovio d'avant l'ajout du moteur.
   variant = "#{variant}|everovio" if renderEngine is "verovio"
+  # Le \score LilyPond choisi change la source gravée, le MEI et le MIDI : les
+  # pages et les données de lecture d'un autre choix ne peuvent pas être
+  # resservies, y compris depuis le cache persistant.
+  ly = (for own name, index of lyScoreChoices when isFinite(index)
+    "#{name}=#{index}").sort().join ','
+  variant = "#{variant}|l#{ly}" if ly
   return variant if visualTranspose is 0
   "#{variant}|t#{visualTranspose}"
 

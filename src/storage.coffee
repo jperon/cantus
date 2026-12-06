@@ -247,6 +247,7 @@ SETTINGS_PREFIXES = [
   "musica-transpose-visual-"
   "musica-transpose-audio-"
   "musica-notation-"
+  "musica-ly-score-"
 ]
 
 settingsKeysFor = (id) -> ("#{prefix}#{id}" for prefix in SETTINGS_PREFIXES)

@@ -262,6 +262,13 @@ référence), `--samples` le build courant. Ce script n'est pas lancé par
   « Vertical » sur ce fichier naturellement horizontal et le retour à « Auto »
   qui repasse en vertical quand un rechargement le justifie, enfin le retour à
   un fichier vertical. `index.html` et `spa.html`.
+- `s29-ly-score.js` — choix du `\score` LilyPond (fixture réduite d'Encantada,
+  deux `\book` avec PianoStaff + `\midi` puis ChordNames + Staff) : dialogue
+  listant les deux candidats gravables, recommandation présélectionnée et
+  signalée, libellés traduits, identique pour la gravure, les conversions
+  MusicXML/MEI et l'audio, mémorisation après réouverture, rechoix depuis le
+  menu, et absence de dialogue quand un seul candidat est gravable. `index.html`
+  et `spa.html`.
 - `s17-overlap-systems.js` — recouvrement en systèmes : sur une partition
   verticale à plusieurs systèmes par écran (Bach), après un tap droit avec
   n = 1, le dernier système entièrement visible avant le tap vient en haut de

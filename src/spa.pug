@@ -240,6 +240,14 @@ html(lang="en")
         #export-actions
           button#export-cancel.settings-btn(type="button" data-i18n="export.cancel") Cancel
           button#export-confirm.settings-btn(type="button" data-i18n="export.confirm" disabled) Export
+    #ly-score-overlay.hidden
+      #ly-score-dialog(role="dialog" aria-modal="true" aria-labelledby="ly-score-title")
+        h2#ly-score-title(data-i18n="lyScore.title") Choose a LilyPond score
+        p.ly-score-intro(data-i18n="lyScore.intro") This file contains several playable scores. Choose the one to display and play.
+        #ly-score-list(role="radiogroup" aria-labelledby="ly-score-title")
+        #ly-score-actions
+          button#ly-score-cancel.settings-btn(type="button" data-i18n="lyScore.cancel") Cancel
+          button#ly-score-confirm.settings-btn(type="button" data-i18n="lyScore.confirm") Use this score
     #page-indicator
     #loading-indicator.hidden
       .spinner-small
@@ -259,6 +267,7 @@ html(lang="en")
     #command-menu.hidden(role="menu" aria-labelledby="btn-menu" aria-label="Score actions" data-i18n-aria-label="nav.menuLabel")
       button#menu-export(type="button" role="menuitem" data-i18n="nav.export") Export
       button#menu-settings(type="button" role="menuitem" data-i18n="nav.settings") Settings
+      button#menu-ly-score.hidden(type="button" role="menuitem" data-i18n="nav.lyScore") Choose LilyPond score…
     #page-jump.hidden(role="dialog" aria-modal="true" aria-labelledby="page-jump-title")
       h2#page-jump-title(data-i18n="nav.pageSelectorTitle") Go to a measure
       #page-jump-modes.page-jump-modes(role="group" aria-label="Measure numbering" data-i18n-aria-label="nav.numbering")

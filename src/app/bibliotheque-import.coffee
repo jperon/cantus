@@ -366,7 +366,8 @@ setupNavigation = ->
 # `includes` (table chemin relatif -> octets) est transmise telle quelle au
 # résolveur d'\include de scoretk pour les sources LilyPond d'un dossier.
 # `options.from` force le format d'entrée (source convertie en gabc, quel que
-# soit son nom) et `options.to` le format de sortie ("musicxml" par défaut).
+# soit son nom), `options.to` le format de sortie ("musicxml" par défaut) et
+# `options.lyScore` l'index du `\score` LilyPond lu (voir ly-score.coffee).
 convertScoretk = (buffer, name, includes, options = {}) ->
   new Promise (resolve, reject) ->
     id = ++scoretkRequestId
@@ -375,16 +376,17 @@ convertScoretk = (buffer, name, includes, options = {}) ->
     message.includes = includes if includes?
     message.from = options.from if options.from?
     message.to = options.to if options.to?
+    message.lyScore = options.lyScore if options.lyScore?
     worker.postMessage message, [buffer]
 
-convertScoretkToXml = (buffer, name, includes, from) ->
-  convertScoretk buffer, name, includes, {from, to: "musicxml"}
+convertScoretkToXml = (buffer, name, includes, from, lyScore) ->
+  convertScoretk buffer, name, includes, {from, to: "musicxml", lyScore}
 
 # Représentation consommée par Verovio : scoretk exporte le MEI de toutes les
 # sources, y compris un MusicXML natif (aucun fichier n'est donné tel quel au
 # moteur de rendu).
-convertScoretkToMei = (buffer, name, includes, from) ->
-  convertScoretk buffer, name, includes, {from, to: "mei"}
+convertScoretkToMei = (buffer, name, includes, from, lyScore) ->
+  convertScoretk buffer, name, includes, {from, to: "mei", lyScore}
 
 # Conversion d'un MEI neumatique / MusicXML issu de gabc vers le texte gabc :
 # le chemin gabc (notation carrée) prend ensuite le relais.

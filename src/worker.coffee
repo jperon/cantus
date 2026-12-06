@@ -324,6 +324,7 @@ class ScoretkEngine
     if document.useSource
       bytes = asBytes document.source.bytes
       options.from = document.source.from if document.source.from?
+      options.lyScore = document.lyScore if typeof document.lyScore is 'number'
       if document.source.includes?
         includes = {}
         for path, data of document.source.includes
@@ -486,6 +487,7 @@ renderOptions = (document, overrides = {}) ->
     options.partSizes = partSizes
     from = if document.useSource then document.source?.from else "musicxml"
     options.from = from if from?
+    options.lyScore = document.lyScore if typeof document.lyScore is 'number'
     options
   else
     {
@@ -955,6 +957,7 @@ registerSource = (sourceId, data) ->
     }
     representation: data.representation
     useSource: data.useSource is true
+    lyScore: src.lyScore
     generation: 0
   }
 
@@ -965,8 +968,12 @@ setSourceUseSource = (document) ->
   entry = sources[document.sourceId]
   return unless entry?
   wanted = document.useSource is true
-  return if entry.useSource is wanted
+  wantedScore = if typeof document.lyScore is 'number' then document.lyScore else null
+  return if entry.useSource is wanted and (entry.lyScore ? null) is wantedScore
   entry.useSource = wanted
+  entry.lyScore = wantedScore
+  # Le MIDI et la timeline dépendent du \score lu : un rechoix invalide les
+  # données déjà calculées pour cette source, comme un changement de moteur.
   entry.generation = (entry.generation ? 0) + 1
   prefix = "#{document.sourceId}:"
   for own key of sourcePlayback
@@ -1097,6 +1104,7 @@ loadSourcePlayback = (sourceId, linearRepeats) ->
     bytes = entry.source.bytes
     options = {from: entry.source.from, expandRepeats: not linearRepeats}
     delete options.from unless entry.source.from?
+    options.lyScore = entry.lyScore if typeof entry.lyScore is 'number'
     if entry.source.includes?
       includes = {}
       for path, data of entry.source.includes
@@ -1436,6 +1444,26 @@ handleMessage = (e) ->
       when "registerSource"
         registerSource e.data.sourceId, e.data
 
+      when "lyScores"
+        { id, bytes, name, includes } = e.data
+        from = e.data.from ? scoretkFrom name
+        options = { from }
+        if includes?
+          entries = {}
+          for path, data of includes
+            entries[path] = new Uint8Array data
+          options.includes = entries
+        loadScoretk()
+          .then (api) -> api.lyScores new Uint8Array(bytes), options
+          .then (list) ->
+            self.postMessage { type: "lyScoresResult", id, scores: list }
+          .catch (err) ->
+            self.postMessage {
+              type: "lyScoresError"
+              id
+              message: err.message or String(err)
+            }
+
       when "convertScoretk"
         { id, bytes, name, includes } = e.data
         from = e.data.from ? scoretkFrom name
@@ -1444,6 +1472,9 @@ handleMessage = (e) ->
         to = e.data.to ? 'musicxml'
         options = { from }
         options.to = to
+        # Même choix que la gravure et la lecture : l'index d'un \score passe
+        # par toutes les lectures de la source LilyPond.
+        options.lyScore = e.data.lyScore if typeof e.data.lyScore is 'number'
         if includes?
           # Les fichiers d'un dossier arrivent comme ArrayBuffers (clonage
           # structuré) ; scoretk attend des Uint8Array pour l'option `includes`.
