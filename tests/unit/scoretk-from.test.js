@@ -41,17 +41,35 @@ test('extensions MuseScore, LilyPond, ABC, MIDI et GABC mappées explicitement',
   assert.strictEqual(scoretkFrom('kyrie.gabc'), 'gabc');
 });
 
-test('extensions CapXML et Finale mappées explicitement', () => {
+test('extensions CapXML et Finale (musx, mus) mappées explicitement', () => {
   const formats = loadFormats();
   assert.strictEqual(formats.scoretkFrom('partition.capx'), 'capx');
   assert.strictEqual(formats.scoretkFrom('partition.musx'), 'musx');
   assert.strictEqual(formats.scoretkFrom('PARTITION.MUSX'), 'musx');
+  // Le .mus binaire n'est pas toujours reconnu par le contenu : le `from` doit
+  // venir de l'extension, exactement comme pour le .musx, sans repli legacy.
+  assert.strictEqual(formats.scoretkFrom('ancien.mus'), 'mus');
+  assert.strictEqual(formats.scoretkFrom('ANCIEN.MUS'), 'mus');
   assert.ok(formats.scoretkExtensions.includes('capx'), 'capx absent de scoretkExtensions');
   assert.ok(formats.scoretkExtensions.includes('musx'), 'musx absent de scoretkExtensions');
+  assert.ok(formats.scoretkExtensions.includes('mus'), 'mus absent de scoretkExtensions');
   assert.ok(formats.formatLabels.includes('CapXML'), 'libellé CapXML absent');
   assert.ok(formats.formatLabels.includes('Finale'), 'libellé Finale absent');
-  assert.ok(formats.shareAccept.includes('.capx') && formats.shareAccept.includes('.musx'),
-    'extensions absentes du partage');
+  assert.ok(formats.shareAccept.includes('.capx') && formats.shareAccept.includes('.musx') &&
+    formats.shareAccept.includes('.mus'), 'extensions absentes du partage');
+});
+
+test('le .mus accompagne le .musx dans les types MIME et les file_handlers', () => {
+  const formats = loadFormats();
+  for (const [type, exts] of Object.entries(formats.fileHandlerAccept)) {
+    if (exts.includes('.musx')) {
+      assert.ok(exts.includes('.mus'), `${type} accepte .musx mais pas .mus`);
+    }
+  }
+  assert.ok(formats.fileHandlerAccept['application/octet-stream'].includes('.mus'),
+    'type générique des .mus absent des file_handlers');
+  assert.ok(formats.fileHandlerAccept['application/vnd.makemusic.notation']
+    .includes('.mus'), 'type Finale des .mus absent des file_handlers');
 });
 
 test('extension insensible à la casse et nom sans extension', () => {
