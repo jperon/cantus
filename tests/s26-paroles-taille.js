@@ -21,7 +21,10 @@ async function waitNewSvg(page, timeout = 180000) {
 
 // Avance moyenne entre glyphes successifs, divisée par la hauteur du glyphe :
 // ce rapport ne dépend ni du zoom ni de la taille de la portée quand le texte
-// est gravé correctement.
+// est gravé correctement. scoretk grave désormais un <text class="Lyrics"> par
+// glyphe : sa position vient de l'attribut x et sa hauteur d'encre de getBBox(),
+// exprimée dans les mêmes unités utilisateur que x (contrairement à la boîte
+// DOM, arrondie au pixel et mise à l'échelle par le navigateur).
 function lyricMetrics() {
   const svgs = [...document.querySelectorAll('#page-current .scroll-page svg')];
   if (!svgs.length) return null;
@@ -31,14 +34,13 @@ function lyricMetrics() {
     if (index === null) continue;
     const entry = byStaff[index] || (byStaff[index] = { ratios: [], staffHeight: 0 });
     for (const group of staff.querySelectorAll('g.lyric')) {
-      const glyphs = [...group.querySelectorAll('path.Lyrics')].map((p) => {
-        const tr = p.getAttribute('transform') || '';
-        const t = tr.match(/translate\(([-\d.]+),([-\d.]+)\)/);
-        const s = tr.match(/scale\(([-\d.]+)\)/);
-        const b = p.getBBox();
-        return { x: t ? +t[1] : 0, h: (s ? +s[1] : 1) * b.height };
-      }).filter((g) => g.h > 0).sort((a, b) => a.x - b.x);
-      if (glyphs.length < 4) continue;
+      const glyphs = [...group.querySelectorAll('text.Lyrics')].map((t) => ({
+        x: parseFloat(t.getAttribute('x')),
+        h: t.getBBox().height,
+      })).filter((g) => Number.isFinite(g.x) && g.h > 0).sort((a, b) => a.x - b.x);
+      // Deux glyphes suffisent à mesurer une avance ; les syllabes gravées en
+      // texte n'ont qu'une boîte par lettre, contre plusieurs contours auparavant.
+      if (glyphs.length < 2) continue;
       const advance = (glyphs[glyphs.length - 1].x - glyphs[0].x) / (glyphs.length - 1);
       const heights = glyphs.map((g) => g.h).sort((a, b) => a - b);
       const height = heights[Math.floor(heights.length / 2)];
