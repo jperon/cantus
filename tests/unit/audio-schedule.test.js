@@ -74,6 +74,21 @@ function install(zone = noteZone()) {
   return { engine, harness, ctx: () => harness.context() };
 }
 
+// Même moteur, mais l'horloge du contexte est pilotée par le test : avancer
+// `clock.t` simule un fil principal bloqué sans attendre réellement.
+function installClocked(notes, zone = noteZone()) {
+  const clock = { t: 0, now() { return this.t; } };
+  const tracks = [{ index: 0, channel: 0, program: 0, notes }];
+  const harness = fake.installWindow({
+    midi: { duration: 5000, tracks },
+    manifest: manifestWith(zone),
+    clock,
+  });
+  const engine = audio.createEngine();
+  engine.load({ midi: 'x', duration: 5000, segments: [{ fromMs: 0, toMs: 5000, offsetMs: 0 }] });
+  return { engine, harness, clock };
+}
+
 function startCtxTime(engine, ctx) {
   return ctx.currentTime - engine.position();
 }
@@ -261,6 +276,47 @@ test('stop : toutes les sources coupées, position revenue à zéro', async () =
       assert.ok(source.stopped !== null, 'toutes les sources sont arrêtées');
       approx(source.stopped, cutAt + 0.009, 'fondu d’arrêt', 5e-3);
     }
+  } finally {
+    engine.destroy();
+    harness.restore();
+  }
+});
+
+test('tick en retard : notes encore audibles jouées pour leur durée restante', async () => {
+  const notes = [
+    { start: 0.10, dur: 0.10, pitch: 60, velocity: 90 },
+    // Entièrement passée après le blocage (0,45 + 0,10 < 1,05) : sautée.
+    { start: 0.45, dur: 0.10, pitch: 65, velocity: 90 },
+    // Encore audible après le blocage (0,50 + 1,50 > 1,05) : jouée.
+    { start: 0.50, dur: 1.50, pitch: 67, velocity: 90 },
+  ];
+  const { engine, harness, clock } = installClocked(notes);
+  try {
+    engine.startNoteLog();
+    engine.play(0);
+    assert.strictEqual(await waitForMode(engine), 'samples');
+    await sleep(60);
+    assert.strictEqual(sourceForPitch(harness.counters, 67), undefined,
+      'la note tardive n’est pas encore programmée');
+    // Le fil principal est bloqué ~1 s : au tick suivant, 0,45 et 0,50 sont
+    // largement dépassées en échéance.
+    clock.t = 1.05;
+    await sleep(60);
+    const late = sourceForPitch(harness.counters, 67);
+    assert.ok(late, 'la note encore audible est jouée');
+    approx(late.started.when, 1.05, 'départ immédiat, pas à l’échéance passée', 0.01);
+    approx(late.started.offset, 0.55 * Math.pow(2, 7 / 12),
+      'offset dans l’échantillon du temps écoulé', 1e-3);
+    const end = late.destinations[0].gain.ops.find((op) => op[0] === 'cancel');
+    approx(end[1] - late.started.when, 0.95, 'durée restante', 0.02);
+    assert.strictEqual(sourceForPitch(harness.counters, 65), undefined,
+      'une note entièrement passée est sautée');
+    const log = engine.getScheduledNotes();
+    const entry = log.find((n) => n.sourcePitch === 67);
+    assert.ok(entry, 'note tardive journalisée');
+    approx(entry.offset, 1.05, 'offset journalisé = début réel', 0.01);
+    approx(entry.dur, 0.95, 'durée journalisée = durée restante', 0.02);
+    assert.ok(!log.some((n) => n.sourcePitch === 65), 'note passée absente du journal');
   } finally {
     engine.destroy();
     harness.restore();
