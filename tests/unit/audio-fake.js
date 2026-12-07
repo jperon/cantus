@@ -95,6 +95,9 @@ class FakeContext {
     this.counters = counters;
     this.options = options;
     this.t0 = Date.now();
+    // Horloge optionnelle, contrôlée par le test (objet { now() }) : elle
+    // permet de simuler un tick très en retard sans bloquer la boucle.
+    this.clock = options.clock || null;
     this.state = options.initialState || 'running';
     this.destination = new FakeNode(counters, 'destination');
     this.sampleRate = options.sampleRate || 44100;
@@ -102,6 +105,7 @@ class FakeContext {
     counters.lastContext = this;
   }
   get currentTime() {
+    if (this.clock) return this.clock.now();
     return (Date.now() - this.t0) / 1000;
   }
   createGain() {

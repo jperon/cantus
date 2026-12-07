@@ -883,18 +883,26 @@ createEngine = (initialOptions = {}) ->
     end + release + 0.02
 
   # Crée une source d'échantillon datée. Ne l'enregistre pas : l'appelant
-  # décide (lecture temps réel ou rendu hors ligne).
-  createSampleSource = (ctx, destination, entry, zone, pitch, velocity, at, duration) ->
+  # décide (lecture temps réel ou rendu hors ligne). `skip` est le temps de
+  # lecture déjà écoulé quand une note arrive en retard.
+  createSampleSource = (ctx, destination, entry, zone, pitch, velocity, at, duration, skip = 0) ->
     source = ctx.createBufferSource()
     source.buffer = entry.buffer
-    rate = zonePlaybackRate zone, pitch
+    playRate = zonePlaybackRate zone, pitch
     if source.playbackRate?.setValueAtTime?
-      source.playbackRate.setValueAtTime rate, at
+      source.playbackRate.setValueAtTime playRate, at
     else if source.playbackRate?
-      source.playbackRate.value = rate
+      source.playbackRate.value = playRate
     rate = entry.rate ? entry.buffer.sampleRate
     ratio = if rate > 0 then 1 / rate else 1
     offset = Math.max(0, Number(zone.offset) ? 0) * ratio
+    # Reprise d'une note en retard : avancer dans l'échantillon du temps déjà
+    # écoulé. Une zone bouclée repart de son début, le calcul y serait moins
+    # simple pour un gain inaudible.
+    if skip > 0 and not zone.loop
+      offset += skip * playRate
+      limit = Number entry.buffer.duration
+      offset = Math.min offset, limit - 0.01 if isFinite(limit) and limit > 0.01
     if zone.loop and Number(zone.loopEnd) > Number(zone.loopStart)
       source.loop = true
       source.loopStart = Number(zone.loopStart) * ratio
@@ -920,7 +928,7 @@ createEngine = (initialOptions = {}) ->
     {source, gain, stopAt}
 
   # Joue un échantillon et l'inscrit dans la liste des sources actives.
-  playSample = (note, at) ->
+  playSample = (note, at, skip = 0) ->
     ctx = state.ctx
     return false unless ctx
     key = state.trackSampleKeys[note.track]
@@ -929,7 +937,7 @@ createEngine = (initialOptions = {}) ->
     zone = selectSampleZone entry.zones, note.pitch, note.velocity
     return false unless zone
     {source, gain} = createSampleSource ctx, trackDestination(note.track),
-      entry, zone, note.pitch, note.velocity, at, note.dur
+      entry, zone, note.pitch, note.velocity, at, note.dur, skip
     record = {kind: 'sample', source, gain}
     state.sources.push record
     source.onended = ->
@@ -981,14 +989,14 @@ createEngine = (initialOptions = {}) ->
     }
     return
 
-  scheduleNote = (note, intendedAt, now) ->
-    if state.engineMode is 'samples' and playSample note, intendedAt
+  scheduleNote = (note, intendedAt, now, skip = 0) ->
+    at = Math.max intendedAt, now
+    if state.engineMode is 'samples' and playSample note, at, skip
       recordDispatch 'noteOn', note, intendedAt, now
       return true
     return if state.sources.length >= MAX_VOICES
-    at = Math.max intendedAt, now
     playOscillator note, at
-    recordDispatch 'noteOn', note, at, now
+    recordDispatch 'noteOn', note, intendedAt, now
     false
 
   clearTimer = ->
@@ -1019,9 +1027,26 @@ createEngine = (initialOptions = {}) ->
     while state.noteIndex < state.notes.length and (state.notes[state.noteIndex].start ? 0) < horizon
       note = state.notes[state.noteIndex]
       state.noteIndex += 1
-      continue if (note.start ? 0) < current - 0.05
-      intendedAt = state.startCtxTime + note.start
+      start = note.start ? 0
+      late = Math.max 0, current - start
+      # Un tick très en retard (fil principal bloqué) ne doit pas perdre les
+      # notes encore audibles : au-delà de la tolérance d'ordonnancement, une
+      # note commencée mais non terminée est jouée tout de suite pour sa durée
+      # restante. Seule une note entièrement passée est sautée.
+      if late > 0.05
+        continue if late >= (note.dur ? 0)
+      else
+        late = 0
+      intendedAt = state.startCtxTime + start
       played = transposedNote note
+      if late > 0
+        played = {
+          start: played.start
+          dur: Math.max 0.03, (played.dur ? 0.03) - late
+          pitch: played.pitch
+          velocity: played.velocity
+          track: played.track
+        }
       if state.noteLog?
         state.noteLog.push {
           start: played.start
@@ -1031,9 +1056,9 @@ createEngine = (initialOptions = {}) ->
           # le moteur (le journal n'existe qu'entre startNoteLog et stop).
           sourcePitch: note.pitch
           track: played.track
-          offset: intendedAt - state.startCtxTime
+          offset: Math.max(intendedAt, now) - state.startCtxTime
         }
-      scheduleNote played, intendedAt, now
+      scheduleNote played, intendedAt, now, late
     if state.duration > 0 and current >= state.duration
       finish()
 
