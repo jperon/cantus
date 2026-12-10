@@ -251,15 +251,43 @@ async function waitBackgroundLoaded(page, timeout = 300000) {
   }, null, { timeout, polling: 300 });
 }
 
+// Donnée externe absente (CANTUS_TEST_DATA non monté en CI) : on saute le
+// scénario proprement au lieu de le faire échouer. Les fixtures du dépôt ne
+// passent pas par ce chemin.
+function isExternalData(file) {
+  const resolved = path.resolve(String(file));
+  return resolved === path.resolve(FILES.laFouleMxl) || resolved.startsWith(path.resolve(DATA) + path.sep);
+}
+
+function skipScenario(reason) {
+  const line = `[SAUTÉ] ${SCRIPT} — ${reason}\n`;
+  try { fs.writeSync(1, line); } catch (e) {}
+  assertions++;
+  process.exit(0);
+}
+
+function requireExternalFile(file) {
+  const target = String(file);
+  if (fs.existsSync(target)) return target;
+  if (isExternalData(target)) {
+    const label = target.startsWith(DATA + path.sep) ? path.relative(DATA, target) : path.basename(target);
+    skipScenario(`donnée de test absente : ${label} (CANTUS_TEST_DATA=${DATA})`);
+  }
+  throw new Error(`fichier de test introuvable : ${target}`);
+}
+
 async function importFile(page, file) {
+  requireExternalFile(file);
   await page.setInputFiles('#file-input', file);
 }
 
 async function importFiles(page, files) {
+  for (const f of [].concat(files)) requireExternalFile(f);
   await page.setInputFiles('#file-input', files);
 }
 
 async function importFolder(page, dir) {
+  requireExternalFile(dir);
   await page.setInputFiles('#folder-input', dir);
 }
 
@@ -439,6 +467,7 @@ function summarize(errors) {
 // que son IIFE se termine sans exception.
 let assertions = 0;
 let failures = 0;
+const SCRIPT = path.basename(process.argv[1] || 'scénario');
 
 function record(results, scenario, pageName, outcome, detail = '') {
   // Les échecs restent des échecs, même hors filtre : une exception dans un
@@ -515,7 +544,6 @@ process.on('beforeExit', (code) => {
 // ce nombre et le compare aux lignes [OK]/[ÉCHEC]/[SAUTÉ] du journal : un
 // écart signale une sortie perdue, une assertion non journalisée ou une
 // renumérotation de la campagne. Convention : une assertion = une ligne.
-const SCRIPT = path.basename(process.argv[1] || 'scénario');
 process.on('exit', (code) => {
   const line = `=== BILAN ${SCRIPT} : ${assertions} assertion(s), ${failures} échec(s) ===\n`;
   try {
@@ -534,6 +562,6 @@ module.exports = {
   openSettings, closeSettings, staffHeights, partRows,
   markSvg, markerPresent, tap, pageStep, waitPageChange, gotoPage, gotoMeasure,
   scrollState, resetScrollTop, staffCount,
-  summarize, record, run,
+  summarize, record, run, skipScenario, requireExternalFile, isExternalData,
   stats: () => ({ assertions, failures }),
 };

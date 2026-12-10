@@ -1313,7 +1313,7 @@ async function runFolderVoices(browser, url, pageName, results) {
   const { page, ctx, errors } = await L.newPage(browser, url, { pageName });
   try {
     await L.waitReady(page);
-    await page.setInputFiles('#folder-input', L.FILES.magnificatDir);
+    await L.importFolder(page, L.FILES.magnificatDir);
     await L.waitFirstSvg(page, 180000);
     await L.waitBackgroundLoaded(page, 300000);
     await page.waitForTimeout(1000);

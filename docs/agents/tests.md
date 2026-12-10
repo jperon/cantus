@@ -1,3 +1,18 @@
+# CI
+
+- **CI rapide** (`.github/workflows/ci.yml`, push/PR) : `nix flake check`, build
+  `dist/` puis `dist/spa.html` sans paquet scoretk (`SCORETK_PKG=/nonexistent`,
+  le build le tolère), tests unitaires Node, puis les scénarios rapides
+  `s15-engine.js` (moteur de rendu, repli Verovio sans module d'engravement,
+  ~2 s) et `s5-nopkg.js` (build sans scoretk et refus propre d'un `.mscz`,
+  ~18 s). Pas de données de test externes, pas d'import mscz/ly/abc/midi.
+- **CI de nuit** (`.github/workflows/nightly.yml`, cron + manuel) : campagne
+  complète `nix run .#test` (tests unitaires + tous les scénarios par défaut de
+  `tests/run.sh`) avec le paquet scoretk construit depuis
+  `github:jperon/scoretk/dev#wasm` ; sans données de test externes
+  (`$CANTUS_TEST_DATA`), les scénarios qui en dépendent sont sautés (pas en
+  échec).
+
 # Cibler un sous-test pendant le débogage
 
 Une passe complète de `s3-settings.js` dure plusieurs minutes et reconstruit

@@ -1,0 +1,44 @@
+name: Nightly
+
+on:
+  schedule:
+    # 02:30 UTC chaque nuit.
+    - cron: "30 2 * * *"
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - name: Install npm dependencies
+        run: nix develop --command npm ci
+
+      - name: Build scoretk
+        id: scoretk
+        run: |
+          path=$(nix build github:jperon/scoretk/dev#wasm --no-link --print-out-paths | tail -1)
+          if [ -d "$path/classic" ]; then
+            echo "path=$path" >> "$GITHUB_OUTPUT"
+          elif [ -f "$path/scoretk_wasm.js" ]; then
+            # Le résultat est directement le répertoire classic.
+            mkdir -p result-scoretk
+            ln -s "$path" result-scoretk/classic
+            echo "path=$PWD/result-scoretk" >> "$GITHUB_OUTPUT"
+          else
+            echo "Structure du paquet scoretk inattendue :" >&2
+            ls "$path" >&2
+            exit 1
+          fi
+
+      - name: Full test campaign
+        env:
+          SCORETK_PKG: ${{ steps.scoretk.outputs.path }}
+        run: nix run .#test
