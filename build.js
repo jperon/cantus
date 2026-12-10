@@ -9,7 +9,11 @@ const { renderVersion } = require('./tools/render-version');
 const SRC = path.join(__dirname, 'src');
 const PWA = path.join(__dirname, 'pwa');
 const DIST = path.join(__dirname, 'dist');
-const VEROVIO_TOOLKIT = path.join(__dirname, '..', 'partitura', 'verovio-toolkit-wasm.js');
+const VEROVIO_TOOLKIT_CANDIDATES = [
+  path.join(__dirname, '..', 'partitura', 'verovio-toolkit-wasm.js'),
+  path.join(__dirname, 'node_modules', 'verovio', 'dist', 'verovio-toolkit-wasm.js'),
+];
+const VEROVIO_TOOLKIT = VEROVIO_TOOLKIT_CANDIDATES.find((p) => fs.existsSync(p)) || VEROVIO_TOOLKIT_CANDIDATES[0];
 // Paquet wasm scoretk (import MuseScore et autres formats), produit par le
 // projet ../musescore. Seule la variante classic est utilisée dans le worker.
 const SCORETK_PKG_DIR = process.env.SCORETK_PKG || path.join(__dirname, '..', 'musescore', 'result');
