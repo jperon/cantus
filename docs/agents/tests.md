@@ -9,8 +9,9 @@
 - **CI de nuit** (`.github/workflows/nightly.yml`, cron + manuel) : campagne
   complète `nix run .#test` (tests unitaires + tous les scénarios par défaut de
   `tests/run.sh`) avec le paquet scoretk construit depuis
-  `github:jperon/scoretk/dev#wasm` ; elle suppose aussi les données de test
-  externes (`$CANTUS_TEST_DATA`, voir ci-dessus).
+  `github:jperon/scoretk/dev#wasm` ; sans données de test externes
+  (`$CANTUS_TEST_DATA`), les scénarios qui en dépendent sont sautés (pas en
+  échec).
 
 # Cibler un sous-test pendant le débogage
 

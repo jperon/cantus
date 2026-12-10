@@ -7,10 +7,10 @@ const L = require('./lib');
 
 const PAGES = L.PAGES;
 const DIR = L.FILES.magnificatDir;
-const MSCZ = fs.readdirSync(DIR).filter((f) => f.endsWith('.mscz')).sort().map((f) => path.join(DIR, f));
+const MSCZ = fs.existsSync(DIR) ? fs.readdirSync(DIR).filter((f) => f.endsWith('.mscz')).sort().map((f) => path.join(DIR, f)) : [];
 
 async function importFolderAndWait(page) {
-  await page.setInputFiles('#folder-input', DIR);
+  await L.importFolder(page, DIR);
   const first = await L.waitFirstSvg(page, 180000);
   const infoFirst = await L.pageInfo(page);
   await L.waitBackgroundLoaded(page, 300000);
@@ -230,7 +230,7 @@ async function runPage(browser, url, pageName, results) {
       await L.waitReady(page);
       const cdp = await ctx.newCDPSession(page);
       await cdp.send('Emulation.setCPUThrottlingRate', { rate: 8 });
-      await page.setInputFiles('#folder-input', DIR);
+      await L.importFolder(page, DIR);
       const first = await L.waitFirstSvg(page, 300000);
       const infoAtFirst = await L.pageInfo(page);
       const inProgress = infoAtFirst.loadingHidden === false;
