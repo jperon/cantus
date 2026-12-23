@@ -800,13 +800,19 @@ async function runPage(browser, url, pageName, results) {
       await page.waitForTimeout(800);
 
       // scoretk vectorise les têtes en path.Note : leur ordonnée est dans le
-      // transform="translate(x, y)" du premier path.Note.
+      // transform="translate(x, y)" du premier path.Note. Elle est relevée par
+      // rapport au haut de sa portée (lignes sous le g.staff de même data-staff
+      // du système) : transposer change l'encombrement vertical de la page.
       const noteheadY = () => page.evaluate(() => {
         const note = document.querySelector('#page-current .scroll-page svg path.Note');
         if (!note) return null;
         const m = (note.getAttribute('transform') || '')
           .match(/translate\(\s*[-\d.]+\s*,\s*([-\d.]+)\s*\)/);
-        return m ? Number(m[1]) : null;
+        const staff = note.closest('g.staff')?.dataset.staff;
+        const lines = [...(note.closest('g.system')
+          ?.querySelectorAll(`g.staff[data-staff="${staff}"] rect.StaffLines`) || [])];
+        if (!m || !lines.length) return null;
+        return Number(m[1]) - Math.min(...lines.map((line) => Number(line.getAttribute('y'))));
       });
 
       await page.click('#transport-play');
@@ -878,7 +884,7 @@ async function runPage(browser, url, pageName, results) {
         Math.abs(yAfter - (yBefore - noteShift)) <= 5;
       L.record(results, '6. Transposition visuelle +2 : rendu transposé à la fermeture', pageName,
         keptBeforeClose && renderOk ? 'OK' : 'ÉCHEC',
-        `SVG conservé avant fermeture ${keptBeforeClose}, première tête de note y ${yBefore} → ${yAfter} ` +
+        `SVG conservé avant fermeture ${keptBeforeClose}, première tête de note, y dans sa portée ${yBefore} → ${yAfter} ` +
         `(attendu ${yBefore != null ? yBefore - noteShift : '?'})`);
 
       await page.click('#transport-play');
