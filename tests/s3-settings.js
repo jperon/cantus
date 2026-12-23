@@ -1058,14 +1058,23 @@ async function runInstruments(browser, url, pageName, results) {
 // persistants, sélectionnables au doigt. La visuelle transpose le rendu et sa
 // variante de cache ; l'auditive reste purement audio (aucun re-rendu).
 // scoretk vectorise les têtes de note en path.Note : leur ordonnée est dans
-// le transform="translate(x, y)" du premier path.Note.
+// le transform="translate(x, y)" du premier path.Note. Elle est relevée par
+// rapport à la portée de la note : transposer change l'encombrement vertical,
+// donc la distance entre portées. Les rect.StaffLines ne sont pas répétés dans
+// chaque mesure : ceux de la portée sont dans le même système, sous un g.staff
+// de même data-staff.
 function firstNoteheadY(page) {
   return page.evaluate(() => {
     const note = document.querySelector('#page-current .scroll-page svg path.Note');
     if (!note) return null;
     const t = note.getAttribute('transform') || '';
     const m = t.match(/translate\(\s*[-\d.]+\s*,\s*([-\d.]+)\s*\)/);
-    return m ? Number(m[1]) : null;
+    const staff = note.closest('g.staff')?.dataset.staff;
+    const lines = [...(note.closest('g.system')
+      ?.querySelectorAll(`g.staff[data-staff="${staff}"] rect.StaffLines`) || [])];
+    if (!m || !lines.length) return null;
+    const staffTop = Math.min(...lines.map((line) => Number(line.getAttribute('y'))));
+    return Number(m[1]) - staffTop;
   });
 }
 
@@ -1133,14 +1142,13 @@ async function runTransposition(browser, url, pageName, results) {
     await waitNewSvg(page);
     const noteYAfter = await firstNoteheadY(page);
     // +2 demi-tons = une seconde majeure : la première note monte d'un degré.
-    // scoretk place la tête dans le translate() du path.Note, avec 512 unités
-    // de décalage pour +2 demi-tons à cette échelle.
+    // Un degré vaut un demi-interligne, soit 512 unités à cette échelle.
     const noteShift = 512;
     const shifted = noteYBefore != null && noteYAfter != null &&
       Math.abs(noteYAfter - (noteYBefore - noteShift)) <= 5;
     L.record(results, '3. Transposition visuelle +2 : rendu transposé à la fermeture', pageName,
       shifted ? 'OK' : 'ÉCHEC',
-      `première tête de note y ${noteYBefore} → ${noteYAfter} (attendu ${noteYBefore != null ? noteYBefore - noteShift : '?'})`);
+      `première tête de note, y dans sa portée ${noteYBefore} → ${noteYAfter} (attendu ${noteYBefore != null ? noteYBefore - noteShift : '?'})`);
 
     const cached = await waitVariantCached(page, '|t2');
     await page.waitForTimeout(3000);
