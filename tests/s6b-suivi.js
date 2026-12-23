@@ -504,10 +504,22 @@ async function runPage(browser, url, pageName, results) {
   // de la fixture ne joue aucune note. Le premier système garde toutes les
   // portées, les suivants sont condensés. La pagination change (variante de
   // cache) ; le suivi, le défilement et le surlignage de mesure doivent rester
-  // alignés sur le SVG condensé.
+  // alignés sur le SVG condensé. Zoom 60 : la partition condensée doit garder
+  // au moins deux pages, sinon le suivi n'a aucune page à changer (au zoom 40
+  // elle tient sur une seule).
   {
+    const view = { width: 600, height: 800 };
+    const context = await browser.newContext({ viewport: view });
+    await L.forceLanguage(context);
+    await context.addInitScript(() => {
+      try {
+        const settings = JSON.parse(localStorage.getItem('musica-settings') || '{}');
+        settings.zoom = 60;
+        localStorage.setItem('musica-settings', JSON.stringify(settings));
+      } catch { /* stockage absent */ }
+    });
     const { page, ctx: ctxEmpty, errors: errorsEmpty } = await L.newPage(browser, url, {
-      pageName, viewport: { width: 600, height: 800 },
+      pageName, context, viewport: view,
     });
     try {
       try { fs.mkdirSync('/tmp/cantus-voix', { recursive: true }); } catch { /* captures */ }
