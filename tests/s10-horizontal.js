@@ -4,9 +4,10 @@
 // est horizontal, mais la page suivante (mouvement plus court) en contient deux
 // et les superposait. Vérifie toutes les pages, après réouverture depuis les
 // caches, le forçage « Vertical » puis le retour à « Auto », le recalcul de la
-// pagination après masquage d'une voix (gravure source, une portée en moins et
-// moins de pages), une nouvelle session avec cette voix masquée (pas les pages
-// de l'autre variante), puis le retour à un fichier vertical.
+// pagination après masquage d'une voix (gravure source, moins de portées par
+// système et moins de pages ; la première page a alors deux systèmes, donc le
+// mode devient vertical), une nouvelle session avec cette voix masquée (pas les
+// pages de l'autre variante), puis l'import d'un autre fichier vertical.
 const L = require('./lib');
 
 const PAGES = L.PAGES;
@@ -46,6 +47,17 @@ async function rendered(page) {
       page: parseInt(div.dataset.page, 10),
       systems: div.querySelectorAll('svg g.system').length,
     })));
+}
+
+// Nombre de portées de chaque système de la première page. Une portée
+// apparaît dans plusieurs g.staff (un par mesure) : compter les data-staff,
+// seulement ceux qui ont des lignes, car le titre est aussi dans un g.staff.
+async function firstPageStaves(page) {
+  return page.evaluate(() => [...document.querySelectorAll(
+    '#page-current .scroll-page[data-page="1"] svg g.system')]
+    .map((system) => new Set([...system.querySelectorAll('g.staff')]
+      .filter((staff) => staff.querySelector('rect.StaffLines'))
+      .map((staff) => staff.dataset.staff)).size));
 }
 
 // Parcourt toutes les pages en mode horizontal (deux demi-pages par page) et
@@ -371,10 +383,12 @@ async function runPage(browser, url, pageName, results) {
 
     // Masquer une voix change le nombre de portées et la pagination : le
     // rechargement qui suit redécide la disposition sur la première page. La
-    // gravure part maintenant de la source d'origine (excludeParts) : sa
-    // première page garde un système, donc le mode reste horizontal, mais le
-    // fichier gagne moins de pages. Le mode n'est pas figé pour le fichier.
-    const beforeMaskStaves = await L.staffCount(page);
+    // gravure part de la source d'origine (excludeParts) : les systèmes, moins
+    // hauts, tiennent à deux sur la première page, donc le mode devient
+    // vertical (règle de loadMovement) avec moins de pages. Le mode n'est pas
+    // figé pour le fichier. Comparer les portées par système et non le total
+    // affiché : le mode vertical montre plus de pages à la fois.
+    const beforeMaskStaves = await firstPageStaves(page);
     await L.markSvg(page);
     await L.openSettings(page);
     await page.waitForFunction(
@@ -389,19 +403,20 @@ async function runPage(browser, url, pageName, results) {
     await waitDisplayedRendered(page);
     const maskedMode = await mode(page);
     const masked = await L.pageInfo(page);
-    const maskedStaves = await L.staffCount(page);
+    const maskedStaves = await firstPageStaves(page);
     const maskedPages = await rendered(page);
     L.record(results, '10. Après masquage d’une voix : la voix disparaît et la pagination est recalculée', pageName,
-      maskedMode === 'horizontal' && masked.total > 0 && masked.total < first.total &&
-        maskedStaves > 0 && maskedStaves < beforeMaskStaves &&
-        maskedPages.every((entry) => entry.systems === 1) ? 'OK' : 'ÉCHEC',
+      maskedMode === 'vertical' && maskedStaves.length > 1 &&
+        masked.total > 0 && masked.total < first.total &&
+        beforeMaskStaves.length === 1 &&
+        maskedStaves.every((count) => count > 0 && count < beforeMaskStaves[0]) ? 'OK' : 'ÉCHEC',
       `mode ${maskedMode}, ${masked.total} page(s) (avant ${first.total}), ` +
-      `portées ${beforeMaskStaves} → ${maskedStaves}, ` +
+      `portées par système en page 1 : ${beforeMaskStaves.join('+')} → ${maskedStaves.join('+')}, ` +
       `systèmes ${maskedPages.map((entry) => `${entry.page}:${entry.systems}`).join(' ')}`);
 
     // Nouvelle session avec la voix toujours masquée : la variante de voix
     // fait partie de la clé de cache. Les pages de la variante sans masquage
-    // (mêmes dimensions, six pages) ne doivent pas être resservies.
+    // (un système par page, plus de pages) ne doivent pas être resservies.
     await page.reload({ waitUntil: 'domcontentloaded', timeout: 60000 });
     await L.waitReady(page, 60000);
     await page.waitForTimeout(400);
@@ -412,19 +427,22 @@ async function runPage(browser, url, pageName, results) {
       const onFirst = window.displayedPage() === 1;
       return onFirst && !!document.querySelector('#page-current .scroll-page[data-page="1"] svg');
     }, null, { timeout: 30000, polling: 100 });
+    await waitDisplayedRendered(page);
     const sessionMode = await mode(page);
     const session = await L.pageInfo(page);
-    const sessionStaves = await L.staffCount(page);
+    const sessionStaves = await firstPageStaves(page);
     L.record(results, '10. Nouvelle session avec la voix masquée : pas les pages de l’autre variante en cache', pageName,
-      sessionMode === 'horizontal' && session.total === masked.total && sessionStaves === maskedStaves ? 'OK' : 'ÉCHEC',
+      sessionMode === maskedMode && session.total === masked.total && session.total !== first.total &&
+        sessionStaves.join('+') === maskedStaves.join('+') &&
+        sessionStaves.join('+') !== beforeMaskStaves.join('+') ? 'OK' : 'ÉCHEC',
       `mode ${sessionMode}, ${session.total} page(s) (masqué ${masked.total}, sans masquage ${first.total}), ` +
-      `portées ${sessionStaves} (attendu ${maskedStaves})`);
+      `portées par système ${sessionStaves.join('+')} (attendu ${maskedStaves.join('+')}, ` +
+      `sans masquage ${beforeMaskStaves.join('+')})`);
 
     // Fichier vertical ensuite, dans la même application : le mode est
-    // redécidé par fichier et la mise en page d'un système par page n'est pas
-    // restée dans le toolkit du worker. Le SVG marqué garantit d'attendre le
-    // nouveau fichier et non l'ancien, encore affiché pendant la lecture des
-    // fichiers importés.
+    // redécidé par fichier et sa première page a plusieurs systèmes. Le SVG
+    // marqué garantit d'attendre le nouveau fichier et non l'ancien, encore
+    // affiché pendant la lecture des fichiers importés.
     await L.markSvg(page);
     await L.importFile(page, L.FILES.telemannXml);
     await page.waitForFunction(
