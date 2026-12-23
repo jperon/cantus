@@ -977,7 +977,9 @@ async function runPage(browser, url, pageName, results) {
 
   // Vertical, scrollUnit page et overlapSystems=1 : dès que la lecture atteint
   // le dernier système entièrement visible, il remonte en haut de la vue, sans
-  // cale de la tête de lecture en retour.
+  // cale de la tête de lecture en retour. Avant cela, le suivi « par page »
+  // place en haut de la vue la page jouée (scrollToPageTop), et non le système
+  // choisi : la marge au-dessus du premier système reste visible.
   {
     const VIEW = { width: 500, height: 900 };
     const TOL = 10;
@@ -1056,11 +1058,20 @@ async function runPage(browser, url, pageName, results) {
         }
         if (!target) return null;
         let before = 0;
+        let beforeId = null;
         for (const [id, t] of times) {
-          if (t < target.t && !targetIds.has(id) && t > before) before = t;
+          if (t < target.t && !targetIds.has(id) && t > before) {
+            before = t;
+            beforeId = id;
+          }
         }
+        const playedPage = document.getElementById(beforeId)?.closest('.scroll-page');
+        if (!playedPage) return null;
         return {
           ...start, target, before, duration: probe.duration,
+          // `base` date d'avant le défilement : le relire.
+          pageTop: playedPage.getBoundingClientRect().top -
+            slot.getBoundingClientRect().top + slot.scrollTop,
           total: systems.length,
           mode: document.querySelector('#page-current .scroll-wrapper')?.classList.contains('vertical')
             ? 'vertical' : 'horizontal',
@@ -1105,9 +1116,10 @@ async function runPage(browser, url, pageName, results) {
       const elapsed = Date.now() - t0;
       const delta = Math.abs(afterFollow.top - setup.lastTop);
       L.record(results, '6. Recouvrement en systèmes au suivi : le dernier système visible remonte en haut', pageName,
-        reached && Math.abs(beforeFollow.top - setup.top) <= TOL && delta <= TOL
+        reached && Math.abs(beforeFollow.top - setup.pageTop) <= TOL && delta <= TOL
           ? 'OK' : 'ÉCHEC',
-        `haut ${setup.top.toFixed(1)} → ${beforeFollow.top.toFixed(1)} → ${afterFollow.top.toFixed(1)} ` +
+        `haut ${setup.top.toFixed(1)} → ${beforeFollow.top.toFixed(1)} ` +
+        `(page jouée ${setup.pageTop.toFixed(1)}) → ${afterFollow.top.toFixed(1)} ` +
         `(attendu ${setup.lastTop.toFixed(1)}, écart ${delta.toFixed(1)} px), ` +
         `position ${beforeFollow.state.position} → ${afterFollow.state.position} ms`);
       // Aucune cale en retour : la lecture avance de son tempo, sans saut au
