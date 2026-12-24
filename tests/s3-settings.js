@@ -726,25 +726,29 @@ async function runBach(browser, url, pageName, results) {
   await ctx.close();
 }
 
-// Signature stable d'une page affichée : nombre de portées, hauteur médiane et
-// nombre de systèmes. Le SVG lui-même ne convient pas (ids et transformations
+// Signature stable d'une page affichée : nombre de portées, toutes les
+// hauteurs de portée distinctes (triées, avec leur nombre) et nombre de
+// systèmes. Le SVG lui-même ne convient pas (ids et transformations
 // dépendent du rendu) mais cette géométrie est reproductible.
 async function pageSignature(page) {
   return page.evaluate(() => [...document.querySelectorAll('#page-current .scroll-page')].map((d) => {
     const svg = d.querySelector('svg');
     const heights = svg
-      ? [...svg.querySelectorAll('g.staff')].map((g) => Math.round(g.getBoundingClientRect().height * 10) / 10).sort((a, b) => a - b)
+      ? [...svg.querySelectorAll('g.staff')].map((g) => Math.round(g.getBoundingClientRect().height * 10) / 10)
       : [];
+    const counts = new Map();
+    for (const height of heights) counts.set(height, (counts.get(height) || 0) + 1);
     return {
       page: d.dataset.page,
       staves: heights.length,
-      median: heights.length ? heights[Math.floor(heights.length / 2)] : 0,
+      heights: [...counts.entries()].sort((a, b) => a[0] - b[0]),
       systems: svg ? svg.querySelectorAll('g.system').length : 0,
     };
   }));
 }
 
-const signatureKey = (list) => list.map((p) => `${p.page}:${p.staves}:${p.median}:${p.systems}`).join(',');
+const signatureKey = (list) => list.map((p) =>
+  `${p.page}:${p.staves}:${p.heights.map(([height, count]) => `${height}x${count}`).join('+')}:${p.systems}`).join(',');
 
 // Le cache est séparé par moteur : Verovio a un suffixe |everovio. Les
 // assertions ci-dessous portent sur la variante de voix seule.
