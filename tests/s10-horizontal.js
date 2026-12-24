@@ -4,10 +4,10 @@
 // est horizontal, mais la page suivante (mouvement plus court) en contient deux
 // et les superposait. Vérifie toutes les pages, après réouverture depuis les
 // caches, le forçage « Vertical » puis le retour à « Auto », le recalcul de la
-// pagination après masquage d'une voix (gravure source, moins de portées par
+// pagination après masquage de deux voix (gravure source, moins de portées par
 // système et moins de pages ; la première page a alors deux systèmes, donc le
-// mode devient vertical), une nouvelle session avec cette voix masquée (pas les
-// pages de l'autre variante), puis l'import d'un autre fichier vertical.
+// mode devient vertical), une nouvelle session avec ces deux voix masquées (pas
+// les pages de l'autre variante), puis l'import d'un autre fichier vertical.
 const L = require('./lib');
 
 const PAGES = L.PAGES;
@@ -58,6 +58,25 @@ async function firstPageStaves(page) {
     .map((system) => new Set([...system.querySelectorAll('g.staff')]
       .filter((staff) => staff.querySelector('rect.StaffLines'))
       .map((staff) => staff.dataset.staff)).size));
+}
+
+// Bascule l'affichage d'une voix repérée par son libellé : la liste des voix
+// peut être redessinée entre deux clics, donc ne pas supposer sa position.
+async function toggleDisplayByName(page, name) {
+  const clicked = await page.evaluate((label) => {
+    const row = [...document.querySelectorAll('#parts-list .part-row')]
+      .find((r) => r.querySelector('.part-name')?.textContent.trim() === label);
+    const btn = row?.querySelector('.part-display');
+    if (!btn || btn.disabled) return false;
+    btn.click();
+    return true;
+  }, name);
+  if (!clicked) throw new Error(`interrupteur d’affichage introuvable pour « ${name} »`);
+  await page.waitForFunction((label) => {
+    const row = [...document.querySelectorAll('#parts-list .part-row')]
+      .find((r) => r.querySelector('.part-name')?.textContent.trim() === label);
+    return row?.querySelector('.part-display')?.getAttribute('aria-pressed') === 'false';
+  }, name, { timeout: 10000, polling: 100 });
 }
 
 // Parcourt toutes les pages en mode horizontal (deux demi-pages par page) et
@@ -381,7 +400,7 @@ async function runPage(browser, url, pageName, results) {
       autoMode === 'horizontal' && auto.total === first.total ? 'OK' : 'ÉCHEC',
       `mode ${autoMode}, ${auto.total} page(s) (attendu ${first.total})`);
 
-    // Masquer une voix change le nombre de portées et la pagination : le
+    // Masquer deux voix change le nombre de portées et la pagination : le
     // rechargement qui suit redécide la disposition sur la première page. La
     // gravure part de la source d'origine (excludeParts) : les systèmes, moins
     // hauts, tiennent à deux sur la première page, donc le mode devient
@@ -394,7 +413,12 @@ async function runPage(browser, url, pageName, results) {
     await page.waitForFunction(
       () => document.querySelectorAll('#parts-list .part-row').length >= 2,
       null, { timeout: 30000, polling: 100 });
-    await page.click('#parts-list .part-row:nth-child(1) .part-display');
+    const firstTwoVoices = await page.$$eval('#parts-list .part-row .part-name',
+      (els) => els.slice(0, 2).map((el) => el.textContent.trim()));
+    await toggleDisplayByName(page, firstTwoVoices[0]);
+    await toggleDisplayByName(page, firstTwoVoices[1]);
+    // Les deux masquages précèdent la fermeture des réglages : un seul
+    // rechargement, donc l'attente du marqueur porte sur le rendu final.
     await L.closeSettings(page);
     await page.waitForFunction(
       () => !document.querySelector('#page-current .scroll-page svg[data-test-mark="1"]'),
@@ -405,7 +429,7 @@ async function runPage(browser, url, pageName, results) {
     const masked = await L.pageInfo(page);
     const maskedStaves = await firstPageStaves(page);
     const maskedPages = await rendered(page);
-    L.record(results, '10. Après masquage d’une voix : la voix disparaît et la pagination est recalculée', pageName,
+    L.record(results, '10. Après masquage de deux voix : les deux voix disparaissent et la pagination est recalculée', pageName,
       maskedMode === 'vertical' && maskedStaves.length > 1 &&
         masked.total > 0 && masked.total < first.total &&
         beforeMaskStaves.length === 1 &&
@@ -414,9 +438,10 @@ async function runPage(browser, url, pageName, results) {
       `portées par système en page 1 : ${beforeMaskStaves.join('+')} → ${maskedStaves.join('+')}, ` +
       `systèmes ${maskedPages.map((entry) => `${entry.page}:${entry.systems}`).join(' ')}`);
 
-    // Nouvelle session avec la voix toujours masquée : la variante de voix
-    // fait partie de la clé de cache. Les pages de la variante sans masquage
-    // (un système par page, plus de pages) ne doivent pas être resservies.
+    // Nouvelle session avec les deux voix toujours masquées : la variante de
+    // voix fait partie de la clé de cache. Les pages de la variante sans
+    // masquage (un système par page, plus de pages) ne doivent pas être
+    // resservies.
     await page.reload({ waitUntil: 'domcontentloaded', timeout: 60000 });
     await L.waitReady(page, 60000);
     await page.waitForTimeout(400);
@@ -431,7 +456,7 @@ async function runPage(browser, url, pageName, results) {
     const sessionMode = await mode(page);
     const session = await L.pageInfo(page);
     const sessionStaves = await firstPageStaves(page);
-    L.record(results, '10. Nouvelle session avec la voix masquée : pas les pages de l’autre variante en cache', pageName,
+    L.record(results, '10. Nouvelle session avec les deux voix masquées : pas les pages de l’autre variante en cache', pageName,
       sessionMode === maskedMode && session.total === masked.total && session.total !== first.total &&
         sessionStaves.join('+') === maskedStaves.join('+') &&
         sessionStaves.join('+') !== beforeMaskStaves.join('+') ? 'OK' : 'ÉCHEC',
