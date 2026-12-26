@@ -22,8 +22,9 @@ async function waitNewSvg(page, timeout = 180000) {
 
 // Écart entre chaque hampe et le bord de la tête la plus proche, en unités
 // SVG (1/1024 de portée), avec la largeur de la hampe pour échelle : une
-// hampe correcte recouvre la moitié de la tête (écart négatif d'une demi-hampe)
-// quelle que soit la taille de la portée. Les transformations `scale` des
+// hampe correcte est tout entière dans la tête, bord extérieur contre bord
+// extérieur comme dans MuseScore (écart d'exactement moins une hampe), quelle
+// que soit la taille de la portée. Les transformations `scale` des
 // chemins portent le mag ; `getBBox()` donne le contour local, d'où le calcul
 // du bord réel : x + scale * (bbox.x + bbox.width).
 function stemMetrics() {
@@ -67,7 +68,7 @@ function stemMetrics() {
         .map((h) => up
           ? stem.x - h.right
           : h.left - (stem.x + stem.w))
-        .reduce((a, b) => Math.abs(b) < Math.abs(a) ? b : a);
+        .reduce((a, b) => Math.abs(b + stem.w) < Math.abs(a + stem.w) ? b : a);
       const headW = Math.max(...heads.map((h) => h.right - h.left));
       const dotRatio = dots.length
         ? Math.max(...dots.map((x) =>
@@ -82,7 +83,7 @@ function stemMetrics() {
     staffs: staffs.map((s) => ({
       index: s.index,
       count: s.notes.length,
-      maxRatio: Math.max(...s.notes.map((n) => Math.abs(n.gap) / n.stemW)),
+      maxRatio: Math.max(...s.notes.map((n) => Math.abs(n.gap + n.stemW) / n.stemW)),
       dotRatio: Math.max(...s.notes.map((n) => n.dotRatio)),
       hookRatio: Math.max(...s.notes.map((n) => n.hookRatio)),
       upCount: s.notes.filter((n) => n.up).length,
@@ -133,9 +134,9 @@ async function run(browser, url, pageName, results) {
       if (!m || m.notes < 10) throw new Error(`SVG ou notes introuvables à ${size} %`);
       const worst = m.staffs.reduce((a, s) => Math.max(a, s.maxRatio), 0);
       L.record(results, `25. Tailles ${size} % (ténor 100 %) : hampes solidaires des têtes`, pageName,
-        worst <= 1 ? 'OK' : 'ÉCHEC',
-        `${m.notes} notes sur ${m.staffs.length} portées, écart max ${worst.toFixed(2)} × largeur de hampe ` +
-        `(attendu ≤ 1) ; hautes ${m.staffs.reduce((s, x) => s + x.upCount, 0)}, ` +
+        worst <= 0.1 ? 'OK' : 'ÉCHEC',
+        `${m.notes} notes sur ${m.staffs.length} portées, écart max au recouvrement attendu ${worst.toFixed(2)} × largeur de hampe ` +
+        `(attendu ≤ 0,1) ; hautes ${m.staffs.reduce((s, x) => s + x.upCount, 0)}, ` +
         `basses ${m.staffs.reduce((s, x) => s + x.downCount, 0)}`);
       const dotRatio = m.staffs.reduce((a, s) => Math.max(a, s.dotRatio), 0);
       const hookRatio = m.staffs.reduce((a, s) => Math.max(a, s.hookRatio), 0);
